@@ -1,0 +1,65 @@
+{
+  "name": "mirror-downloader",
+  "version": "1.0.0",
+  "description": "Intelligent multi-source downloader for model and dataset repositories — Hugging Face, HF Mirror, and ModelScope",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "mirror-dl": "./dist/cli.js",
+    "mirror-downloader": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./mcp": {
+      "import": "./dist/mcp.js",
+      "types": "./dist/mcp.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/**/*.test.js",
+    "prepublishOnly": "npm run build",
+    "mcp": "node dist/mcp.js"
+  },
+  "keywords": [
+    "huggingface",
+    "modelscope",
+    "model-downloader",
+    "dataset",
+    "mcp",
+    "ai",
+    "llm"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "chalk": "^5.4.1",
+    "cli-progress": "^3.12.0",
+    "commander": "^13.1.0",
+    "cosmiconfig": "^9.0.0",
+    "glob": "^11.0.2",
+    "p-limit": "^6.2.0",
+    "toml": "^3.0.0",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@types/cli-progress": "^3.11.6",
+    "@types/node": "^22.15.3",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "files": [
+    "dist",
+    "bin"
+  ]
+}
