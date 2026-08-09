@@ -4,21 +4,47 @@
 
 ## 为什么开发这个工具？
 
-### 核心痛点：环境变量设了也没用
+### 核心痛点
 
-你是否遇到过这样的情况：
+#### 😤 痛点一：默认无法访问 HuggingFace
 
-- 某个 AI 工具声称支持通过环境变量 `HF_ENDPOINT` 设置镜像源
-- 你满怀期待地设置了 `export HF_ENDPOINT=https://hf-mirror.com`
-- 结果下载时发现：**根本没用！** 工具内部早就把 HuggingFace 的 URL 写死了
+HuggingFace 是全球最大的 AI 模型仓库，但在国内：
+- 官网 `huggingface.co` 经常无法访问
+- 下载速度极慢，甚至完全超时
+- 很多工具声称支持环境变量设置镜像源，实际上内部 hardcode 了官方地址
 
-这不是个例，而是**普遍现象**。很多看似支持镜像源的工具，实际上：
+```bash
+# 你以为设了环境变量就完事了？
+export HF_ENDPOINT=https://hf-mirror.com
 
-1. 部分功能确实读取了环境变量
-2. 但核心下载逻辑直接 hardcode 了官方地址
-3. 用户设置环境变量后，只会得到"部分生效"的迷惑体验
+# 结果... 依然下载失败或速度极慢 😭
+# Error: connect ETIMEDOUT 185.199.108.133:443
+```
 
-**Mirror Downloader 就是为了解决这个问题而生的。**
+#### 🐌 痛点二：LM Studio / ComfyUI 默认下载工具极慢
+
+- **LM Studio**：内置下载器单连接速度，1000Mbps 带宽只能跑到 10-50 Mbps
+- **ComfyUI**：模型管理器下载速度同样受限
+- 原因：单连接下载 + 无法充分利用带宽
+
+#### 🤷 痛点三：模型存放路径不清晰
+
+- **ComfyUI**：模型需要放在特定子目录（checkpoints/loras/controlnet/vae...）
+  - 手动分类费时费力
+  - 放错位置软件无法识别
+- **LM Studio**：需要放在 `~/.lmstudio/models/` 下
+  - 用户不知道这个路径在哪
+  - 手动创建目录结构麻烦
+
+## 解决方案
+
+Mirror Downloader 一站式解决以上所有痛点：
+
+| 痛点 | 解决方案 |
+|------|----------|
+| 无法访问 HuggingFace | 直接使用 HF Mirror / ModelScope 镜像源 |
+| 下载速度慢 | 32 并发连接 + 5 文件并行，跑满带宽 |
+| 路径不清晰 | `--comfyui` / `--lmstudio` 一键下载到正确位置 |
 
 ---
 

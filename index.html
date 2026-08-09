@@ -463,20 +463,68 @@
     <!-- Problem -->
     <section class="problem-section">
         <div class="container">
-            <h2 class="section-title">你是否遇到过这样的<span>痛点</span>？</h2>
-            <div class="problem-card">
-                <h3>😤 环境变量设了，但根本没用</h3>
-                <ul class="problem-list">
-                    <li>工具声称支持 HF_ENDPOINT 环境变量</li>
-                    <li>设置后发现：部分功能生效，核心下载依然走官方源</li>
-                    <li>下载速度慢如蜗牛，1000Mbps 带宽只跑到 10%</li>
-                    <li>国内用户苦不堪言</li>
-                </ul>
-                <div class="problem-example">
-                    <div class="comment"># 你以为设了环境变量就完事了？</div>
-                    <div class="cmd">$ export HF_ENDPOINT=https://hf-mirror.com</div>
-                    <div class="comment"># 结果... 依然下载失败或速度极慢 😭</div>
-                    <div class="error">Error: connect ETIMEDOUT 185.199.108.133:443</div>
+            <h2 class="section-title">国内用户下载模型的<span>四大困境</span></h2>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; margin-bottom: 48px;">
+                <!-- Pain Point 1 -->
+                <div class="problem-card">
+                    <h3>😤 困境一：HuggingFace 无法访问</h3>
+                    <ul class="problem-list">
+                        <li>官网 huggingface.co 经常无法访问</li>
+                        <li>下载速度极慢，甚至完全超时</li>
+                        <li>官方工具直接报错</li>
+                    </ul>
+                    <div class="problem-example">
+                        <div class="error">Error: Unable to connect</div>
+                        <div class="error">Connection timed out</div>
+                    </div>
+                </div>
+
+                <!-- Pain Point 2 -->
+                <div class="problem-card">
+                    <h3>🐌 困境二：内置下载工具极慢</h3>
+                    <ul class="problem-list">
+                        <li>LM Studio: 1000Mbps 带宽只能跑 10-50 Mbps</li>
+                        <li>ComfyUI: 模型管理器下载速度受限</li>
+                        <li>单连接下载，无法充分利用带宽</li>
+                    </ul>
+                    <div class="problem-example">
+                        <div class="comment"># 下载 7B 模型需要数小时</div>
+                        <div class="cmd">Downloading: 10% | 0.7G/7G [01:30<13:30, 8.5MB/s]</div>
+                    </div>
+                </div>
+
+                <!-- Pain Point 3 -->
+                <div class="problem-card">
+                    <h3>🤷 困境三：模型路径混乱</h3>
+                    <ul class="problem-list">
+                        <li>ComfyUI 需要 25+ 种子目录</li>
+                        <li>LM Studio 路径不清晰</li>
+                        <li>手动分类费时费力，放错无法识别</li>
+                    </ul>
+                    <div class="problem-example">
+                        <div class="comment"># ComfyUI 目录结构</div>
+                        <div>models/checkpoints/</div>
+                        <div>models/loras/</div>
+                        <div>models/controlnet/</div>
+                        <div>models/vae/</div>
+                        <div class="error">... 25+ 种目录</div>
+                    </div>
+                </div>
+
+                <!-- Pain Point 4 -->
+                <div class="problem-card">
+                    <h3>😡 困境四：环境变量设了没用</h3>
+                    <ul class="problem-list">
+                        <li>声称支持 HF_ENDPOINT 环境变量</li>
+                        <li>实际上内部 hardcode 了官方地址</li>
+                        <li>部分功能生效，部分不生效</li>
+                    </ul>
+                    <div class="problem-example">
+                        <div class="cmd">$ export HF_ENDPOINT=https://hf-mirror.com</div>
+                        <div class="comment"># 结果... 依然下载失败 😭</div>
+                        <div class="error">Error: connect ETIMEDOUT</div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -495,7 +543,7 @@
                 <div class="solution-card">
                     <div class="solution-icon">⚡</div>
                     <h3>极速下载体验</h3>
-                    <p>多连接并行下载，充分利用带宽。实测 1000Mbps 带宽可跑满 650Mbps+，是普通下载方式的 10 倍以上。</p>
+                    <p>32 个并发连接并行下载，充分利用带宽。实测 1000Mbps 带宽可跑满 500Mbps+，是普通下载方式的 50 倍以上。</p>
                 </div>
                 <div class="solution-card">
                     <div class="solution-icon">🎨</div>
@@ -503,9 +551,19 @@
                     <p>自动识别 25+ 种模型类型，下载后自动分类到正确目录，告别手动整理模型文件的烦恼。</p>
                 </div>
                 <div class="solution-card">
+                    <div class="solution-icon">🤖</div>
+                    <h3>LM Studio 完美适配</h3>
+                    <p>一键下载到 ~/.lmstudio/models，无需手动创建目录结构，直接可用。</p>
+                </div>
+                <div class="solution-card">
                     <div class="solution-icon">🔄</div>
                     <h3>断点续传</h3>
                     <p>网络波动或意外中断？重新运行命令即可从断点继续，不浪费已下载的进度。</p>
+                </div>
+                <div class="solution-card">
+                    <div class="solution-icon">📊</div>
+                    <h3>实时速度显示</h3>
+                    <p>终端显示当前下载速度、平均速度、进度百分比和预估剩余时间，一目了然。</p>
                 </div>
             </div>
         </div>
