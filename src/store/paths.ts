@@ -3,6 +3,10 @@
  *
  * Computes output directories, platform-appropriate cache locations,
  * and sanitises path components for safe filesystem operations.
+ *
+ * Default download paths:
+ * - HuggingFace / HF Mirror: `~/.cache/huggingface`
+ * - ModelScope: `~/.cache/modelscope`
  */
 
 import os from 'node:os';
@@ -10,33 +14,50 @@ import path from 'node:path';
 import type { SourceKind } from '../lib/types.js';
 
 // ---------------------------------------------------------------------------
-// getCacheDir
+// getHuggingFaceCacheDir
 // ---------------------------------------------------------------------------
 
 /**
- * Return the platform-specific cache directory for mirror-dl.
+ * Return the default HuggingFace cache directory.
  *
- * - **Linux**:   `~/.cache/mirror-dl`
- * - **macOS**:   `~/Library/Caches/mirror-dl`
- * - **Windows**: `%LOCALAPPDATA%/mirror-dl`
+ * This matches the standard `huggingface_hub` cache location:
+ * - **Linux/macOS**: `~/.cache/huggingface`
+ * - **Windows**: `C:\Users\<user>\.cache\huggingface`
  *
- * @returns The absolute path to the cache directory.
+ * @returns The absolute path to the HuggingFace cache directory.
+ */
+export function getHuggingFaceCacheDir(): string {
+  return path.join(os.homedir(), '.cache', 'huggingface');
+}
+
+// ---------------------------------------------------------------------------
+// getModelScopeCacheDir
+// ---------------------------------------------------------------------------
+
+/**
+ * Return the default ModelScope cache directory.
+ *
+ * This matches the standard `modelscope` cache location:
+ * - **Linux/macOS**: `~/.cache/modelscope`
+ * - **Windows**: `C:\Users\<user>\.cache\modelscope`
+ *
+ * @returns The absolute path to the ModelScope cache directory.
+ */
+export function getModelScopeCacheDir(): string {
+  return path.join(os.homedir(), '.cache', 'modelscope');
+}
+
+// ---------------------------------------------------------------------------
+// getCacheDir (legacy, for non-download uses)
+// ---------------------------------------------------------------------------
+
+/**
+ * Return the platform-specific cache directory for mirror-dl itself.
+ *
+ * @returns The absolute path to the mirror-dl cache directory.
  */
 export function getCacheDir(): string {
-  const platform = process.platform;
-
-  if (platform === 'win32') {
-    const localAppData = process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local');
-    return path.join(localAppData, 'mirror-dl');
-  }
-
-  if (platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Caches', 'mirror-dl');
-  }
-
-  // Linux / other POSIX
-  const xdgCache = process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), '.cache');
-  return path.join(xdgCache, 'mirror-dl');
+  return path.join(os.homedir(), '.cache', 'mirror-dl');
 }
 
 // ---------------------------------------------------------------------------
@@ -84,8 +105,9 @@ export function sanitizePathComponent(component: string): string {
  * Compute the output directory for a downloaded repository.
  *
  * - If `output` is explicitly provided, it is used as-is.
- * - Otherwise, the default location is
- *   `{cacheDir}/{source}/{repoId}`.
+ * - Otherwise, uses the standard cache directory for each source:
+ *   - HF / HF Mirror: `~/.cache/huggingface/{repoId}`
+ *   - ModelScope: `~/.cache/modelscope/{repoId}`
  *
  * The `repoId` is sanitised component-by-component to ensure it is
  * filesystem-safe.
@@ -104,11 +126,19 @@ export function resolveOutputDir(
     return path.resolve(output);
   }
 
-  const cacheDir = getCacheDir();
+  // Use source-specific cache directories
+  let cacheDir: string;
+  if (source === 'modelscope') {
+    cacheDir = getModelScopeCacheDir();
+  } else {
+    // HF and HF Mirror both use the HuggingFace cache
+    cacheDir = getHuggingFaceCacheDir();
+  }
+
   const safeId = repoId
     .split('/')
     .map(sanitizePathComponent)
     .join('/');
 
-  return path.join(cacheDir, source, safeId);
+  return path.join(cacheDir, safeId);
 }

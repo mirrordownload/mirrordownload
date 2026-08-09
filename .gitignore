@@ -1,1 +1,6 @@
-node_modules/\ndist/\n*.tgz
+node_modules/
+dist/
+.transferx-downloads/
+.ua/
+tempdownload/
+test-download.mjs\ndist/\n*.tgz

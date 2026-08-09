@@ -100,6 +100,7 @@ export function autoDetect(repoId: string): SourceKind {
     return SourceKind.HfMirror;
   }
 
-  // Default: Hugging Face for standard "org/repo" patterns
-  return SourceKind.Hf;
+  // Default: HF Mirror for faster downloads in most regions (China-friendly)
+  // Users can always override with --source hf for the official Hugging Face Hub.
+  return SourceKind.HfMirror;
 }

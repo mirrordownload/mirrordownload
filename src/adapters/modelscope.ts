@@ -40,6 +40,31 @@ interface MsRepoInfo {
   tags?: string[];
 }
 
+/** ModelScope API response wrapper. */
+interface MsApiResponse<T> {
+  Code?: number;
+  Data?: T;
+  Message?: string;
+  Success?: boolean;
+}
+
+/** File entry from ModelScope repo/files endpoint. */
+interface MsFileEntry {
+  Path?: string;
+  path?: string;
+  Size?: number;
+  size?: number;
+  Sha256?: string;
+  sha256?: string;
+  Type?: string;
+  type?: string;
+}
+
+/** ModelScope repo/files response data. */
+interface MsRepoFilesData {
+  Files?: MsFileEntry[] | null;
+}
+
 interface MsFileTreeEntry {
   /** Relative path of the file. */
   path: string;
@@ -230,15 +255,16 @@ export class ModelScopeAdapter implements SourceAdapter {
       );
     }
 
-    const body: MsFileInfo[] = await res.json() as MsFileInfo[];
+    const body: MsApiResponse<MsRepoFilesData> = await res.json() as MsApiResponse<MsRepoFilesData>;
+    const entries = body.Data?.Files ?? [];
 
-    return body
-      .filter((f) => !f.is_dir)
+    return entries
+      .filter((f) => (f.Type ?? f.type) !== 'tree')
       .map((f) => ({
-        path: f.path,
-        size: f.size,
-        sha256: f.sha256,
-        lfs: undefined, // ModelScope does not expose LFS metadata in this endpoint
+        path: f.Path ?? f.path ?? '',
+        size: f.Size ?? f.size,
+        sha256: f.Sha256 ?? f.sha256,
+        lfs: undefined,
       }));
   }
 

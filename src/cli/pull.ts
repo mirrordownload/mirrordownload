@@ -9,10 +9,13 @@
 import { Command } from 'commander';
 import { loadConfig, mergeConfig } from '../lib/config.js';
 import { buildFilter } from '../lib/filter.js';
-import { formatBytes, truncatePath, chalk } from '../lib/format.js';
+import { formatBytes, formatSpeed, truncatePath, chalk } from '../lib/format.js';
 import { getAdapter, autoDetect } from '../adapters/registry.js';
-import { resolveToken } from '../net/auth.js';
+import { resolveToken, authHeaders } from '../net/auth.js';
 import { probeAll, chooseBest } from '../net/probe.js';
+import { setProxy } from '../net/client.js';
+import { classifyModelFile, getComfyuiModelDir } from '../lib/comfyui.js';
+import { buildQuantFilter, listQuantPresets, matchQuant } from '../lib/quant.js';
 import { resolveOutputDir } from '../store/paths.js';
 import { createCompatLinks } from '../store/links.js';
 import {
@@ -25,6 +28,7 @@ import {
   type ResolvedRepo,
 } from '../lib/types.js';
 import { addCommonOptions, parseRepoType, parseSourceChoice } from './shared.js';
+import type { DownloadProgressInfo } from '../transfer/worker.js';
 
 // ---------------------------------------------------------------------------
 // planDisplay
@@ -50,6 +54,71 @@ function displayPlan(plan: DownloadPlanItem[], outputDir: string): void {
   }
 
   console.log('');
+}
+
+// ---------------------------------------------------------------------------
+// progressDisplay
+// ---------------------------------------------------------------------------
+
+/**
+ * Create a progress display that shows real-time download speed.
+ * Updates every 2 seconds with current speed and average speed.
+ */
+function createProgressDisplay(totalSize: number) {
+  let lastUpdateTime = Date.now();
+  let lastBytes = 0;
+  let totalDownloaded = 0;
+  let currentFileIndex = 0;
+  let totalFiles = 0;
+  let currentFileName = '';
+
+  return {
+    setFileInfo(index: number, total: number, fileName: string) {
+      currentFileIndex = index;
+      totalFiles = total;
+      currentFileName = truncatePath(fileName);
+    },
+
+    update(info: DownloadProgressInfo) {
+      totalDownloaded = info.downloadedBytes;
+      const now = Date.now();
+      const elapsed = (now - lastUpdateTime) / 1000;
+
+      // Update display every 2 seconds
+      if (elapsed >= 2) {
+        const speed = info.speed;
+        const avgSpeed = info.averageSpeed;
+        const percent = totalSize > 0 ? ((totalDownloaded / totalSize) * 100).toFixed(1) : '?';
+        const eta = avgSpeed > 0 && totalSize > 0
+          ? Math.ceil((totalSize - totalDownloaded) / avgSpeed)
+          : null;
+
+        // Build progress line
+        const progressParts = [
+          chalk.dim(`  [${currentFileIndex + 1}/${totalFiles}]`),
+          chalk.cyan(`${percent}%`),
+          chalk.dim(`|`),
+          chalk.green(formatSpeed(speed)),
+          chalk.dim(`(avg: ${formatSpeed(avgSpeed)})`),
+          chalk.dim(`|`),
+          `${formatBytes(totalDownloaded)} / ${formatBytes(totalSize)}`,
+        ];
+
+        if (eta !== null && eta > 0) {
+          const etaStr = eta < 60 ? `${eta}s` : eta < 3600 ? `${Math.floor(eta / 60)}m ${eta % 60}s` : `${Math.floor(eta / 3600)}h ${Math.floor((eta % 3600) / 60)}m`;
+          progressParts.push(chalk.dim(`| ETA: ${etaStr}`));
+        }
+
+        // Use \r to overwrite the line
+        process.stdout.write('\r' + progressParts.join(' '));
+        lastUpdateTime = now;
+      }
+    },
+
+    finish() {
+      process.stdout.write('\n');
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -84,28 +153,80 @@ export function pullCommand(): Command {
   const cmd = addCommonOptions(
     new Command('pull')
       .description('Download a model or dataset repository')
-      .argument('<repoId>', 'repository identifier (e.g. meta-llama/Llama-2-7b)')
-      .option('-m, --model', 'treat as a model repository')
-      .option('-d, --dataset', 'treat as a dataset repository')
-      .option('-f, --file <path>', 'exact file path to download (repeatable)', collectFiles)
-      .option('--include <pattern>', 'glob pattern for files to include (repeatable)', collectArray)
-      .option('--exclude <pattern>', 'glob pattern for files to exclude (repeatable)', collectArray)
+      .argument('[repoId]', 'repository identifier (e.g. meta-llama/Llama-2-7b)')
+      .option('-m, --model <MODEL_ID>', 'model repository ID')
+      .option('-d, --dataset <DATASET_ID>', 'dataset repository ID')
+      .option('--repo-type <type>', 'repository type: model or dataset')
+      .option('--revision <rev>', 'specific revision / branch / tag')
+      .option('-f, --file <path>', 'exact file path to download (repeatable)', collectFiles, [])
+      .option('--include <pattern>', 'glob pattern for files to include (repeatable)', collectArray, [])
+      .option('--exclude <pattern>', 'glob pattern for files to exclude (repeatable)', collectArray, [])
+      .option('-q, --quant <type>', 'download specific quantization version (e.g. q4_k_m, fp16, awq, gguf)')
+      .option('--list-quant', 'list all available quantization presets')
+      .option('--link <target>', 'cache symlink target: hf, modelscope, or all')
+      .option('--interactive', 'interactive mode with prompts')
+      .option('--hf-token <token>', 'Hugging Face authentication token')
+      .option('--modelscope-token <token>', 'ModelScope authentication token')
+      .option('--modelscope-id <repo_id>', 'ModelScope repository ID mapping')
       .option('--no-symlinks', 'skip creating cache compatibility symlinks')
+      .option('--comfyui <root>', 'ComfyUI root directory - auto-routes files to correct model subdirs')
       .option('--dry-run', 'display the download plan without downloading'),
   );
 
-  cmd.action(async (repoId: string, opts) => {
+  cmd.action(async (repoId: string | undefined, opts) => {
+    // ----- Handle --list-quant first (no repo ID needed) -------------------
+    if (opts.listQuant) {
+      const presets = listQuantPresets();
+      console.log(chalk.bold('\n  Available quantization presets:\n'));
+      console.log(`  ${chalk.dim('Key'.padEnd(16))} ${chalk.dim('Name'.padEnd(14))} Description`);
+      console.log(`  ${'-'.repeat(70)}`);
+      for (const p of presets) {
+        console.log(`  ${chalk.cyan(p.key.padEnd(16))} ${p.name.padEnd(14)} ${chalk.dim(p.description)}`);
+      }
+      console.log('');
+      return;
+    }
+
+    // ----- 0. Resolve repo ID from --model or --dataset --------------------
+    const effectiveRepoId = repoId ?? opts.model ?? opts.dataset;
+    if (!effectiveRepoId) {
+      console.error(chalk.red('  Error: repository ID is required. Provide it as an argument or use --model / --dataset.'));
+      process.exit(1);
+    }
+
+    // ----- 0.5. Configure proxy if provided --------------------------------
+    if (opts.proxy) {
+      setProxy(opts.proxy);
+      console.log(chalk.dim(`  Using proxy: ${opts.proxy}`));
+    }
+
     // ----- 1. Load & merge config ------------------------------------------
     const fileConfig = await loadConfig();
+
+    // Resolve repo type from --repo-type, --model, or --dataset flags.
+    let repoType: RepoType | undefined;
+    if (opts.repoType === 'model' || opts.repoType === 'Model') {
+      repoType = RepoType.Model;
+    } else if (opts.repoType === 'dataset' || opts.repoType === 'Dataset') {
+      repoType = RepoType.Dataset;
+    } else if (opts.model) {
+      repoType = RepoType.Model;
+    } else if (opts.dataset) {
+      repoType = RepoType.Dataset;
+    }
+
+    // Resolve token from --hf-token or --modelscope-token.
+    const token = opts.hfToken ?? opts.modelscopeToken ?? opts.token;
+
     const cliOpts: PullOptions = {
-      repoId,
+      repoId: effectiveRepoId,
       source: parseSourceChoice(opts.source),
-      repoType: parseRepoType({ model: opts.model, dataset: opts.dataset }),
+      repoType,
       output: opts.output,
       files: opts.file,
       include: opts.include,
       exclude: opts.exclude,
-      token: opts.token,
+      token,
       threads: opts.threads,
       noSymlinks: opts.noSymlinks,
       dryRun: opts.dryRun,
@@ -118,29 +239,31 @@ export function pullCommand(): Command {
 
     if (!source) {
       console.log(chalk.dim('  Auto-detecting source...'));
-      source = autoDetect(repoId);
+      source = autoDetect(effectiveRepoId);
       console.log(chalk.dim(`  Detected source: ${SourceLabel[source]}\n`));
     }
 
     // ----- 3. Resolve token ------------------------------------------------
-    const token = resolveToken(source, cliOpts.token ?? config.token);
+    const resolvedToken = resolveToken(source, cliOpts.token ?? config.token);
+    const headers = authHeaders(resolvedToken);
 
     // ----- 4. Probe & choose best source -----------------------------------
     console.log(chalk.bold('  Probing sources...'));
-    const probeResults = await probeAll({ token });
+    const probeResults = await probeAll({ token: resolvedToken });
     const bestSource = chooseBest(probeResults);
     const effectiveSource = source ?? bestSource;
 
     console.log(chalk.cyan(`  Using source: ${SourceLabel[effectiveSource]}\n`));
 
     // ----- 5. Resolve repository via adapter --------------------------------
-    const adapter = getAdapter(effectiveSource, { token });
+    const adapter = getAdapter(effectiveSource, { token: resolvedToken });
 
     let repo: ResolvedRepo;
     try {
       repo = await adapter.resolve(
-        repoId,
+        effectiveRepoId,
         cliOpts.repoType ?? RepoType.Model,
+        opts.revision,
       );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -155,60 +278,181 @@ export function pullCommand(): Command {
     );
 
     // ----- 6. Filter files -------------------------------------------------
-    const filter = buildFilter({
+    const quant = opts.quant;
+    const baseFilter = buildFilter({
       files: cliOpts.files,
       include: cliOpts.include,
       exclude: cliOpts.exclude,
     });
 
-    // Quick check: count matching files for a useful message.
-    const matchedCount = repo.files.filter(filter).length;
-    if (matchedCount === 0) {
-      console.log(chalk.yellow('\n  No files matched the given filters.'));
-      process.exit(0);
+    // Combine base filter with quant filter if specified
+    const filter = quant
+      ? (file: RemoteFile) => baseFilter(file) && matchQuant(file.path.split('/').pop() ?? file.path, quant)
+      : baseFilter;
+
+    if (quant) {
+      console.log(chalk.dim(`  Quantization filter: ${quant.toUpperCase()}\n`));
     }
 
     // ----- 7. Build download plan ------------------------------------------
-    const outputDir = resolveOutputDir(
-      repo.id,
-      effectiveSource,
-      cliOpts.output,
-    );
+    const comfyuiRoot = opts.comfyui;
 
-    const { buildPlan, executePlan } = await import('../transfer/orchestrator.js');
-    const plan: DownloadPlanItem[] = await buildPlan(repo, outputDir, filter);
+    if (comfyuiRoot) {
+      // ComfyUI mode: classify each file and route to correct subdirectory
+      console.log(chalk.bold('  ComfyUI mode:') + chalk.cyan(` ${comfyuiRoot}\n`));
 
-    // ----- 8. Display plan -------------------------------------------------
-    displayPlan(plan, outputDir);
+      const { buildPlan, executePlan } = await import('../transfer/orchestrator.js');
 
-    // ----- 9. Execute (or dry-run) -----------------------------------------
-    if (cliOpts.dryRun) {
-      console.log(chalk.yellow('  Dry run — no files downloaded.\n'));
-      return;
+      // Group files by their ComfyUI classification
+      const fileGroups = new Map<string, typeof repo.files>();
+      for (const file of repo.files) {
+        if (!filter(file)) continue;
+        const subdir = classifyModelFile(file.path, repo.id);
+        if (!fileGroups.has(subdir)) {
+          fileGroups.set(subdir, []);
+        }
+        fileGroups.get(subdir)!.push(file);
+      }
+
+      if (fileGroups.size === 0) {
+        console.log(chalk.yellow('\n  No files matched the given filters.'));
+        process.exit(0);
+      }
+
+      // Display classification summary
+      console.log(chalk.bold('  File Classification:'));
+      for (const [subdir, files] of fileGroups) {
+        const dirPath = getComfyuiModelDir(comfyuiRoot, subdir);
+        console.log(chalk.dim(`    ${subdir}/`) + chalk.cyan(` → ${dirPath}`));
+        for (const f of files) {
+          console.log(chalk.dim(`      ${f.path}`));
+        }
+      }
+      console.log('');
+
+      // Build and execute plans per subdirectory
+      let totalDownloaded = 0;
+      let totalSkipped = 0;
+      let totalFailed = 0;
+
+      for (const [subdir, files] of fileGroups) {
+        const outputDir = getComfyuiModelDir(comfyuiRoot, subdir);
+        const subRepo = { ...repo, files };
+        const plan = await buildPlan(subRepo, outputDir, () => true);
+
+        if (plan.length === 0) continue;
+
+        console.log(chalk.bold(`  Downloading to ${subdir}/...\n`));
+
+        // Calculate total size for progress display
+        const totalSize = plan.reduce((sum, item) => sum + (item.file.size ?? 0), 0);
+        const progressDisplay = createProgressDisplay(totalSize);
+
+        const result = await executePlan(plan, adapter, subRepo, {
+          threads: cliOpts.threads ?? config.threads,
+          headers,
+          onFileStart: (item, index, total) => {
+            const pct = Math.round(((index + 1) / total) * 100);
+            console.log(
+              chalk.dim(`  [${index + 1}/${total}] ${pct}% `) +
+              truncatePath(item.file.path),
+            );
+            progressDisplay.setFileInfo(index, total, item.file.path);
+          },
+          onProgress: (info) => {
+            progressDisplay.update(info);
+          },
+        });
+
+        progressDisplay.finish();
+
+        totalDownloaded += result.downloaded;
+        totalSkipped += result.skipped;
+        totalFailed += result.failed;
+      }
+
+      console.log(
+        chalk.bold('\n  Summary: ') +
+        `${chalk.green(`${totalDownloaded} downloaded`)}  ` +
+        `${chalk.dim(`${totalSkipped} skipped`)}  ` +
+        `${(totalFailed > 0 ? chalk.red : chalk.dim)(`${totalFailed} failed`)}`,
+      );
+
+    } else {
+      // Standard mode: single output directory
+      const outputDir = resolveOutputDir(
+        repo.id,
+        effectiveSource,
+        cliOpts.output,
+      );
+
+      // Quick check: count matching files for a useful message.
+      const matchedCount = repo.files.filter(filter).length;
+      if (matchedCount === 0) {
+        console.log(chalk.yellow('\n  No files matched the given filters.'));
+        process.exit(0);
+      }
+
+      const { buildPlan, executePlan } = await import('../transfer/orchestrator.js');
+      const plan: DownloadPlanItem[] = await buildPlan(repo, outputDir, filter);
+
+      // ----- 8. Display plan -------------------------------------------------
+      displayPlan(plan, outputDir);
+
+      // ----- 9. Execute (or dry-run) -----------------------------------------
+      if (cliOpts.dryRun) {
+        console.log(chalk.yellow('  Dry run — no files downloaded.\n'));
+        return;
+      }
+
+      console.log(chalk.bold('  Downloading...\n'));
+
+      // Calculate total size for progress display
+      const totalSize = plan.reduce((sum, item) => sum + (item.file.size ?? 0), 0);
+      const progressDisplay = createProgressDisplay(totalSize);
+
+      const result = await executePlan(plan, adapter, repo, {
+        threads: cliOpts.threads ?? config.threads,
+        headers,
+        onFileStart: (item, index, total) => {
+          const pct = Math.round(((index + 1) / total) * 100);
+          console.log(
+            chalk.dim(`  [${index + 1}/${total}] ${pct}% `) +
+            truncatePath(item.file.path),
+          );
+          progressDisplay.setFileInfo(index, total, item.file.path);
+        },
+        onProgress: (info) => {
+          progressDisplay.update(info);
+        },
+      });
+
+      progressDisplay.finish();
+
+      console.log(
+        chalk.bold('\n  Summary: ') +
+        `${chalk.green(`${result.downloaded} downloaded`)}  ` +
+        `${chalk.dim(`${result.skipped} skipped`)}  ` +
+        `${(result.failed > 0 ? chalk.red : chalk.dim)(`${result.failed} failed`)}`,
+      );
+
+      // ----- 10. Create compatibility symlinks --------------------------------
+      // Handle --link option: create symlinks for specific target(s).
+      const noSymlinks = cliOpts.noSymlinks || opts.link === 'none';
+      if (opts.link && opts.link !== 'none') {
+        const linkTarget = opts.link;
+        if (linkTarget === 'hf' || linkTarget === 'modelscope' || linkTarget === 'all') {
+          await createCompatLinks(outputDir, repo, {
+            noSymlinks: false,
+            linkTarget,
+          });
+        } else {
+          console.log(chalk.yellow(`  Unknown link target: ${linkTarget}. Use hf, modelscope, or all.`));
+        }
+      } else {
+        await createCompatLinks(outputDir, repo, { noSymlinks });
+      }
     }
-
-    console.log(chalk.bold('  Downloading...\n'));
-
-    const result = await executePlan(plan, adapter, repo, {
-      threads: cliOpts.threads ?? config.threads,
-      onFileStart: (item, index, total) => {
-        const pct = Math.round(((index + 1) / total) * 100);
-        console.log(
-          chalk.dim(`  [${index + 1}/${total}] ${pct}% `) +
-          truncatePath(item.file.path),
-        );
-      },
-    });
-
-    console.log(
-      chalk.bold('\n  Summary: ') +
-      `${chalk.green(`${result.downloaded} downloaded`)}  ` +
-      `${chalk.dim(`${result.skipped} skipped`)}  ` +
-      `${(result.failed > 0 ? chalk.red : chalk.dim)(`${result.failed} failed`)}`,
-    );
-
-    // ----- 10. Create compatibility symlinks --------------------------------
-    await createCompatLinks(outputDir, repo, { noSymlinks: cliOpts.noSymlinks });
 
     console.log(chalk.green('\n  Done!\n'));
   });

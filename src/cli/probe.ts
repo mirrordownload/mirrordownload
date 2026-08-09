@@ -10,6 +10,7 @@ import { probeAll, chooseBest } from '../net/probe.js';
 import { SourceLabel, type ProbeResult, type SourceKind } from '../lib/types.js';
 import { addCommonOptions, parseSourceChoice } from './shared.js';
 import { formatDuration, chalk } from '../lib/format.js';
+import { setProxy } from '../net/client.js';
 
 // ---------------------------------------------------------------------------
 // Table helpers
@@ -62,6 +63,12 @@ export function probeCommand(): Command {
   );
 
   cmd.action(async (opts) => {
+    // Configure proxy if provided.
+    if (opts.proxy) {
+      setProxy(opts.proxy);
+      console.log(chalk.dim(`  Using proxy: ${opts.proxy}\n`));
+    }
+
     const token: string | undefined = opts.token;
     const timeout: number | undefined = opts.timeout;
 

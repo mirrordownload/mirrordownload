@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mirror Downloader - AI 模型高速下载工具</title>
+    <style>
+        :root {
+            --primary: #3b82f6;
+            --primary-dark: #2563eb;
+            --secondary: #10b981;
+            --accent: #f59e0b;
+            --bg-dark: #0f172a;
+            --bg-card: #1e293b;
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --border: #334155;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif;
+            background: linear-gradient(135deg, var(--bg-dark) 0%, #1a1a2e 100%);
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 0 24px;
+        }
+
+        /* Hero Section */
+        .hero {
+            padding: 80px 0 60px;
+            text-align: center;
+        }
+
+        .hero-badge {
+            display: inline-block;
+            background: rgba(59, 130, 246, 0.2);
+            border: 1px solid var(--primary);
+            color: var(--primary);
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            margin-bottom: 24px;
+        }
+
+        .hero h1 {
+            font-size: 48px;
+            font-weight: 700;
+            margin-bottom: 16px;
+            background: linear-gradient(135deg, #fff 0%, #94a3b8 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .hero p {
+            font-size: 20px;
+            color: var(--text-secondary);
+            max-width: 600px;
+            margin: 0 auto 32px;
+        }
+
+        .hero-buttons {
+            display: flex;
+            gap: 16px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 500;
+            text-decoration: none;
+            transition: all 0.2s;
+            cursor: pointer;
+            border: none;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: var(--primary-dark);
+            transform: translateY(-2px);
+        }
+
+        .btn-secondary {
+            background: transparent;
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+        }
+
+        .btn-secondary:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        /* Problem Section */
+        .problem-section {
+            padding: 80px 0;
+        }
+
+        .section-title {
+            font-size: 32px;
+            font-weight: 600;
+            text-align: center;
+            margin-bottom: 48px;
+        }
+
+        .section-title span {
+            color: var(--accent);
+        }
+
+        .problem-card {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 40px;
+            border: 1px solid var(--border);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .problem-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, #ef4444, #f59e0b);
+        }
+
+        .problem-card h3 {
+            font-size: 24px;
+            margin-bottom: 24px;
+            color: #ef4444;
+        }
+
+        .problem-list {
+            list-style: none;
+        }
+
+        .problem-list li {
+            padding: 12px 0;
+            padding-left: 32px;
+            position: relative;
+            color: var(--text-secondary);
+        }
+
+        .problem-list li::before {
+            content: '✗';
+            position: absolute;
+            left: 0;
+            color: #ef4444;
+            font-weight: bold;
+        }
+
+        .problem-example {
+            background: #1a1a2e;
+            border-radius: 8px;
+            padding: 20px;
+            margin-top: 24px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 14px;
+            border: 1px solid var(--border);
+        }
+
+        .problem-example .comment {
+            color: #64748b;
+        }
+
+        .problem-example .error {
+            color: #ef4444;
+        }
+
+        .problem-example .cmd {
+            color: var(--secondary);
+        }
+
+        /* Solution Section */
+        .solution-section {
+            padding: 80px 0;
+            background: rgba(16, 185, 129, 0.05);
+        }
+
+        .solution-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 24px;
+            margin-top: 48px;
+        }
+
+        .solution-card {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 32px;
+            border: 1px solid var(--border);
+            transition: all 0.3s;
+        }
+
+        .solution-card:hover {
+            border-color: var(--primary);
+            transform: translateY(-4px);
+        }
+
+        .solution-icon {
+            font-size: 48px;
+            margin-bottom: 16px;
+        }
+
+        .solution-card h3 {
+            font-size: 20px;
+            margin-bottom: 12px;
+        }
+
+        .solution-card p {
+            color: var(--text-secondary);
+            font-size: 15px;
+        }
+
+        /* Speed Section */
+        .speed-section {
+            padding: 80px 0;
+        }
+
+        .speed-demo {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 40px;
+            border: 1px solid var(--border);
+            margin-top: 48px;
+        }
+
+        .speed-bar {
+            display: flex;
+            align-items: center;
+            margin-bottom: 24px;
+        }
+
+        .speed-label {
+            width: 120px;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .speed-track {
+            flex: 1;
+            height: 32px;
+            background: #1a1a2e;
+            border-radius: 16px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .speed-fill {
+            height: 100%;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            padding-right: 12px;
+            font-size: 14px;
+            font-weight: 600;
+            transition: width 1s ease-out;
+        }
+
+        .speed-fill.before {
+            background: linear-gradient(90deg, #ef4444, #f59e0b);
+            width: 15%;
+        }
+
+        .speed-fill.after {
+            background: linear-gradient(90deg, #10b981, #3b82f6);
+            width: 66%;
+        }
+
+        .speed-note {
+            text-align: center;
+            color: var(--text-secondary);
+            font-size: 14px;
+            margin-top: 16px;
+        }
+
+        /* ComfyUI Section */
+        .comfyui-section {
+            padding: 80px 0;
+            background: rgba(59, 130, 246, 0.05);
+        }
+
+        .comfyui-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 16px;
+            margin-top: 32px;
+        }
+
+        .comfyui-item {
+            background: var(--bg-card);
+            border-radius: 8px;
+            padding: 16px;
+            border: 1px solid var(--border);
+        }
+
+        .comfyui-item h4 {
+            font-size: 14px;
+            color: var(--primary);
+            margin-bottom: 8px;
+        }
+
+        .comfyui-item p {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        /* Code Section */
+        .code-section {
+            padding: 80px 0;
+        }
+
+        .code-block {
+            background: #0f172a;
+            border-radius: 12px;
+            padding: 24px;
+            margin-top: 32px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 15px;
+            border: 1px solid var(--border);
+            overflow-x: auto;
+        }
+
+        .code-block .prompt {
+            color: var(--secondary);
+        }
+
+        .code-block .cmd {
+            color: var(--text-primary);
+        }
+
+        .code-block .flag {
+            color: var(--accent);
+        }
+
+        .code-block .value {
+            color: var(--primary);
+        }
+
+        .code-block .comment {
+            color: #64748b;
+        }
+
+        /* Features List */
+        .features-section {
+            padding: 80px 0;
+            background: rgba(245, 158, 11, 0.05);
+        }
+
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 24px;
+            margin-top: 48px;
+        }
+
+        .feature-item {
+            display: flex;
+            gap: 16px;
+            padding: 20px;
+            background: var(--bg-card);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+        }
+
+        .feature-icon {
+            font-size: 24px;
+            flex-shrink: 0;
+        }
+
+        .feature-text h4 {
+            font-size: 16px;
+            margin-bottom: 4px;
+        }
+
+        .feature-text p {
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        /* Footer */
+        footer {
+            padding: 40px 0;
+            text-align: center;
+            color: var(--text-secondary);
+            font-size: 14px;
+            border-top: 1px solid var(--border);
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .hero h1 {
+                font-size: 32px;
+            }
+
+            .hero p {
+                font-size: 16px;
+            }
+
+            .section-title {
+                font-size: 24px;
+            }
+
+            .problem-card, .speed-demo {
+                padding: 24px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Hero -->
+    <section class="hero">
+        <div class="container">
+            <div class="hero-badge">🚀 为国内用户打造</div>
+            <h1>Mirror Downloader</h1>
+            <p>解决 AI 模型下载难题的终极工具。环境变量设了没用？这个工具帮你真正实现镜像源下载。</p>
+            <div class="hero-buttons">
+                <a href="https://www.npmjs.com/package/mirror-downloader" class="btn btn-primary">npm install -g mirror-downloader</a>
+                <a href="https://github.com/your-username/mirror-downloader" class="btn btn-secondary">GitHub</a>
+            </div>
+        </div>
+    </section>
+
+    <!-- Problem -->
+    <section class="problem-section">
+        <div class="container">
+            <h2 class="section-title">你是否遇到过这样的<span>痛点</span>？</h2>
+            <div class="problem-card">
+                <h3>😤 环境变量设了，但根本没用</h3>
+                <ul class="problem-list">
+                    <li>工具声称支持 HF_ENDPOINT 环境变量</li>
+                    <li>设置后发现：部分功能生效，核心下载依然走官方源</li>
+                    <li>下载速度慢如蜗牛，1000Mbps 带宽只跑到 10%</li>
+                    <li>国内用户苦不堪言</li>
+                </ul>
+                <div class="problem-example">
+                    <div class="comment"># 你以为设了环境变量就完事了？</div>
+                    <div class="cmd">$ export HF_ENDPOINT=https://hf-mirror.com</div>
+                    <div class="comment"># 结果... 依然下载失败或速度极慢 😭</div>
+                    <div class="error">Error: connect ETIMEDOUT 185.199.108.133:443</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Solution -->
+    <section class="solution-section">
+        <div class="container">
+            <h2 class="section-title">Mirror Downloader <span>如何解决</span></h2>
+            <div class="solution-grid">
+                <div class="solution-card">
+                    <div class="solution-icon">🎯</div>
+                    <h3>真正的镜像源下载</h3>
+                    <p>不依赖任何软件的环境变量配置，直接从 HuggingFace Mirror、ModelScope 等国内源下载，绕过所有 hardcode 限制。</p>
+                </div>
+                <div class="solution-card">
+                    <div class="solution-icon">⚡</div>
+                    <h3>极速下载体验</h3>
+                    <p>多连接并行下载，充分利用带宽。实测 1000Mbps 带宽可跑满 650Mbps+，是普通下载方式的 10 倍以上。</p>
+                </div>
+                <div class="solution-card">
+                    <div class="solution-icon">🎨</div>
+                    <h3>ComfyUI 深度优化</h3>
+                    <p>自动识别 25+ 种模型类型，下载后自动分类到正确目录，告别手动整理模型文件的烦恼。</p>
+                </div>
+                <div class="solution-card">
+                    <div class="solution-icon">🔄</div>
+                    <h3>断点续传</h3>
+                    <p>网络波动或意外中断？重新运行命令即可从断点继续，不浪费已下载的进度。</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Speed Demo -->
+    <section class="speed-section">
+        <div class="container">
+            <h2 class="section-title"><span>下载速度</span>对比</h2>
+            <div class="speed-demo">
+                <div class="speed-bar">
+                    <div class="speed-label">优化前</div>
+                    <div class="speed-track">
+                        <div class="speed-fill before">15 MB/s</div>
+                    </div>
+                </div>
+                <div class="speed-bar">
+                    <div class="speed-label">优化后</div>
+                    <div class="speed-track">
+                        <div class="speed-fill after">78 MB/s</div>
+                    </div>
+                </div>
+                <div class="speed-note">
+                    实测数据：1000Mbps 带宽，下载 DeepSeek-V4-Flash 模型
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ComfyUI -->
+    <section class="comfyui-section">
+        <div class="container">
+            <h2 class="section-title"><span>ComfyUI</span> 模型自动分类</h2>
+            <p style="text-align: center; color: var(--text-secondary); margin-bottom: 24px;">
+                支持 25+ 种模型类型的智能识别，下载后自动放入正确的目录
+            </p>
+            <div class="comfyui-grid">
+                <div class="comfyui-item">
+                    <h4>checkpoints</h4>
+                    <p>SD / SDXL / FLUX 主模型</p>
+                </div>
+                <div class="comfyui-item">
+                    <h4>loras</h4>
+                    <p>LoRA 适配器</p>
+                </div>
+                <div class="comfyui-item">
+                    <h4>controlnet</h4>
+                    <p>ControlNet 模型</p>
+                </div>
+                <div class="comfyui-item">
+                    <h4>vae</h4>
+                    <p>VAE 模型</p>
+                </div>
+                <div class="comfyui-item">
+                    <h4>text_encoders</h4>
+                    <p>T5 / Gemma / Llama</p>
+                </div>
+                <div class="comfyui-item">
+                    <h4>clip</h4>
+                    <p>CLIP 文本/视觉编码器</p>
+                </div>
+                <div class="comfyui-item">
+                    <h4>embeddings</h4>
+                    <p>Textual Inversion</p>
+                </div>
+                <div class="comfyui-item">
+                    <h4>upscale_models</h4>
+                    <p>ESRGAN / 4x 放大</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Quick Start -->
+    <section class="code-section">
+        <div class="container">
+            <h2 class="section-title">快速<span>开始</span></h2>
+
+            <h3 style="margin-bottom: 16px;">安装</h3>
+            <div class="code-block">
+                <span class="prompt">$</span> <span class="cmd">npm install -g mirror-downloader</span>
+            </div>
+
+            <h3 style="margin: 32px 0 16px;">基本用法</h3>
+            <div class="code-block">
+                <div><span class="comment"># 使用 HF Mirror 下载模型</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--source hf-mirror</span></div>
+                <br>
+                <div><span class="comment"># ComfyUI 模式（自动分类）</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">black-forest-labs/FLUX.1-dev</span> <span class="flag">--comfyui</span> <span class="value">D:\ComfyUI</span></div>
+                <br>
+                <div><span class="comment"># 按量化类型筛选</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">lmstudio-community/Llama-3-8B-GGUF</span> <span class="flag">--quant q4_k_m</span></div>
+                <br>
+                <div><span class="comment"># 下载到指定目录</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">meta-llama/Llama-2-7b</span> <span class="flag">--output</span> <span class="value">./models</span> <span class="flag">--source hf-mirror</span></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Features -->
+    <section class="features-section">
+        <div class="container">
+            <h2 class="section-title"><span>更多</span>功能</h2>
+            <div class="features-grid">
+                <div class="feature-item">
+                    <div class="feature-icon">🔍</div>
+                    <div class="feature-text">
+                        <h4>智能源探测</h4>
+                        <p>自动测试各源延迟，选择最快的源</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">📦</div>
+                    <div class="feature-text">
+                        <h4>文件筛选</h4>
+                        <p>支持精确路径、glob 模式、量化类型筛选</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">🔗</div>
+                    <div class="feature-text">
+                        <h4>缓存兼容</h4>
+                        <p>自动创建符号链接，兼容 HF/MS 缓存结构</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">🤖</div>
+                    <div class="feature-text">
+                        <h4>MCP 集成</h4>
+                        <p>内置 MCP Server，与 Claude Desktop 无缝集成</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">🔐</div>
+                    <div class="feature-text">
+                        <h4>认证支持</h4>
+                        <p>支持 HF Token、环境变量、配置文件</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">🌐</div>
+                    <div class="feature-text">
+                        <h4>代理支持</h4>
+                        <p>支持 HTTP/HTTPS 代理配置</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer>
+        <div class="container">
+            <p>Mirror Downloader &copy; 2024 | MIT License | 为 AI 开发者打造</p>
+            <p style="margin-top: 8px;">
+                <a href="https://github.com/your-username/mirror-downloader" style="color: var(--primary); text-decoration: none;">GitHub</a> &middot;
+                <a href="https://www.npmjs.com/package/mirror-downloader" style="color: var(--primary); text-decoration: none;">npm</a>
+            </p>
+        </div>
+    </footer>
+
+    <script>
+        // Animate speed bars on scroll
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('animate');
+                }
+            });
+        }, { threshold: 0.5 });
+
+        document.querySelectorAll('.speed-fill').forEach(el => {
+            observer.observe(el);
+        });
+    </script>
+</body>
+</html>

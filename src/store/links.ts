@@ -14,7 +14,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ResolvedRepo, SourceKind } from '../lib/types.js';
-import { getCacheDir, sanitizePathComponent } from './paths.js';
+import { getHuggingFaceCacheDir, getModelScopeCacheDir, sanitizePathComponent } from './paths.js';
 
 // ---------------------------------------------------------------------------
 // hfCachePath
@@ -25,14 +25,14 @@ import { getCacheDir, sanitizePathComponent } from './paths.js';
  *
  * The resulting path follows the HF convention:
  * ```
- * {cacheDir}/hub/models--{org}--{repo}/snapshots/{revision}
+ * ~/.cache/huggingface/hub/models--{org}--{repo}/snapshots/{revision}
  * ```
  *
  * @param repo - A fully resolved repository.
  * @returns    - The absolute cache path.
  */
 export function hfCachePath(repo: ResolvedRepo): string {
-  const cacheDir = getCacheDir();
+  const cacheDir = getHuggingFaceCacheDir();
   const [org, repoName] = repo.id.split('/');
   const safeOrg = sanitizePathComponent(org ?? 'unknown');
   const safeRepo = sanitizePathComponent(repoName ?? repo.id);
@@ -50,18 +50,20 @@ export function hfCachePath(repo: ResolvedRepo): string {
  *
  * The resulting path follows ModelScope's convention:
  * ```
- * {cacheDir}/modelscope/{org}/{repo}/{revision}
+ * ~/.cache/modelscope/hub/{org}/{repo}/snapshots/{revision}
  * ```
  *
  * @param repo - A fully resolved repository.
  * @returns    - The absolute cache path.
  */
 export function msCachePath(repo: ResolvedRepo): string {
-  const cacheDir = getCacheDir();
-  const parts = repo.id.split('/');
-  const safeParts = parts.map(sanitizePathComponent);
+  const cacheDir = getModelScopeCacheDir();
+  const [org, repoName] = repo.id.split('/');
+  const safeOrg = sanitizePathComponent(org ?? 'unknown');
+  const safeRepo = sanitizePathComponent(repoName ?? repo.id);
 
-  return path.join(cacheDir, 'modelscope', ...safeParts, sanitizePathComponent(repo.revision));
+  const hubDir = path.join(cacheDir, 'hub', safeOrg, safeRepo);
+  return path.join(hubDir, 'snapshots', sanitizePathComponent(repo.revision));
 }
 
 // ---------------------------------------------------------------------------
@@ -118,19 +120,29 @@ export async function createOneLink(
 export async function createCompatLinks(
   outputDir: string,
   repo: ResolvedRepo,
-  opts?: { noSymlinks?: boolean },
+  opts?: { noSymlinks?: boolean; linkTarget?: 'hf' | 'modelscope' | 'all' },
 ): Promise<void> {
   if (opts?.noSymlinks) return;
 
-  // Determine the native cache root based on source.
-  const cacheRoot =
-    repo.source === 'modelscope' || repo.source === ('modelscope' as SourceKind)
-      ? msCachePath(repo)
-      : hfCachePath(repo);
+  const linkTarget = opts?.linkTarget ?? 'all';
 
-  for (const file of repo.files) {
-    const target = path.resolve(outputDir, file.path);
-    const link = path.join(cacheRoot, file.path);
-    await createOneLink(target, link);
+  // Create HF cache symlinks if target is 'hf' or 'all'.
+  if (linkTarget === 'hf' || linkTarget === 'all') {
+    const hfRoot = hfCachePath(repo);
+    for (const file of repo.files) {
+      const target = path.resolve(outputDir, file.path);
+      const link = path.join(hfRoot, file.path);
+      await createOneLink(target, link);
+    }
+  }
+
+  // Create ModelScope cache symlinks if target is 'modelscope' or 'all'.
+  if (linkTarget === 'modelscope' || linkTarget === 'all') {
+    const msRoot = msCachePath(repo);
+    for (const file of repo.files) {
+      const target = path.resolve(outputDir, file.path);
+      const link = path.join(msRoot, file.path);
+      await createOneLink(target, link);
+    }
   }
 }

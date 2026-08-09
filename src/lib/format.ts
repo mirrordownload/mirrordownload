@@ -138,3 +138,33 @@ export function truncatePath(p: string, maxLen: number = DEFAULT_MAX_LEN): strin
 
   return `${head}…${tail}`;
 }
+
+// ---------------------------------------------------------------------------
+// formatSpeed
+// ---------------------------------------------------------------------------
+
+/**
+ * Format a speed in bytes per second into a human-readable string.
+ *
+ * @param bytesPerSecond - Speed in bytes per second.
+ * @returns              - A formatted string, e.g. `"12.50 MiB/s"`.
+ */
+export function formatSpeed(bytesPerSecond: number): string {
+  if (bytesPerSecond < 0) {
+    return `-${formatSpeed(-bytesPerSecond)}`;
+  }
+
+  if (bytesPerSecond === 0) {
+    return '0 B/s';
+  }
+
+  const exponent = Math.min(
+    Math.floor(Math.log(bytesPerSecond) / Math.log(1024)),
+    BYTE_UNITS.length - 1,
+  );
+
+  const value = bytesPerSecond / 1024 ** exponent;
+  const unit = BYTE_UNITS[exponent];
+
+  return `${value.toFixed(2)} ${unit}/s`;
+}

@@ -29,10 +29,11 @@ import { RepoType, SourceKind } from '../lib/types.js';
  */
 export function addCommonOptions(cmd: Command): Command {
   return cmd
-    .option('-t, --token <string>', 'authentication token for private repos')
+    .option('--token <string>', 'authentication token for private repos')
     .option('-s, --source <kind>', 'upstream source (hf, hf-mirror, modelscope)')
-    .option('--threads <n>', 'number of concurrent download threads', parseInt)
-    .option('-o, --output <dir>', 'local output directory');
+    .option('-t, --threads <n>', 'number of concurrent download threads', parseInt)
+    .option('-o, --output <dir>', 'local output directory')
+    .option('--proxy <url>', 'HTTP/HTTPS proxy URL (e.g. http://127.0.0.1:7890)');
 }
 
 // ---------------------------------------------------------------------------

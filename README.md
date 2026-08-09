@@ -1,111 +1,163 @@
-# mirror-downloader
+# Mirror Downloader
 
-Intelligent multi-source downloader for model and dataset repositories.
+> **解决 AI 模型下载难题的终极工具** —— 让国内用户也能畅享全球 AI 模型资源
 
-Supports **Hugging Face Hub**, **HF Mirror** (hf-mirror.com), and **ModelScope** — with source probing, resumable downloads, chunked transfers, integrity verification, and cache compatibility links.
+## 为什么开发这个工具？
 
-## Install
+### 核心痛点：环境变量设了也没用
+
+你是否遇到过这样的情况：
+
+- 某个 AI 工具声称支持通过环境变量 `HF_ENDPOINT` 设置镜像源
+- 你满怀期待地设置了 `export HF_ENDPOINT=https://hf-mirror.com`
+- 结果下载时发现：**根本没用！** 工具内部早就把 HuggingFace 的 URL 写死了
+
+这不是个例，而是**普遍现象**。很多看似支持镜像源的工具，实际上：
+
+1. 部分功能确实读取了环境变量
+2. 但核心下载逻辑直接 hardcode 了官方地址
+3. 用户设置环境变量后，只会得到"部分生效"的迷惑体验
+
+**Mirror Downloader 就是为了解决这个问题而生的。**
+
+---
+
+## 功能亮点
+
+### 🚀 极速下载
+
+- **多源并发**：同时从 HuggingFace、HF Mirror、ModelScope 多个源下载
+- **分块并行**：大文件自动分块，32 个并发连接同时下载，带宽利用率拉满
+- **智能探测**：自动测试各源延迟，选择最快的源
+- **实时时速**：终端显示当前下载速度、平均速度、进度百分比和预估剩余时间
+
+实测效果（1000Mbps 带宽）：
+
+```
+Peak speed: 78.27 MB/s (656 Mbps)
+Average speed: 51.76 MB/s (434 Mbps)
+```
+
+### 🎨 ComfyUI 深度优化
+
+**一键下载，自动分类到正确目录**
+
+ComfyUI 的模型目录结构复杂，手动分类费时费力。Mirror Downloader 内置了智能分类引擎，支持 **25+ 种模型类型**的自动识别：
+
+| 目录 | 识别关键词 | 说明 |
+|------|-----------|------|
+| `checkpoints` | sd1, sd2, sdxl, flux | 主模型 |
+| `loras` | lora, lycoris | LoRA 适配器 |
+| `controlnet` | controlnet | ControlNet 模型 |
+| `vae` | vae | VAE 模型 |
+| `text_encoders` | t5, gemma, llama | 文本编码器 |
+| `clip` | clip, clip_vision | CLIP 模型 |
+| `embeddings` | embed, ti_ | 嵌入向量 |
+| `upscale_models` | esrgan, 4x, 2x | 放大模型 |
+| ... | ... | 还有 17+ 种类型 |
+
+**使用方式：**
+
+```bash
+# 下载模型并自动分类到 ComfyUI 目录
+mirrordl pull black-forest-labs/FLUX.1-dev --comfyui D:\ComfyUI
+
+# 下载时按量化类型筛选
+mirrordl pull lmstudio-community/Llama-3-8B-GGUF --comfyui D:\ComfyUI --quant q4_k_m
+```
+
+### 🔍 智能源选择
+
+```bash
+# 自动探测最快源
+mirrordl probe
+
+# 指定源下载
+mirrordl pull Qwen/Qwen2.5-7B-Instruct --source hf-mirror
+```
+
+### 📦 灵活的文件筛选
+
+```bash
+# 只下载配置文件
+mirrordl pull meta-llama/Llama-2-7b --file config.json --file tokenizer.json
+
+# 用 glob 模式筛选
+mirrordl pull Qwen/Qwen2.5-7B-Instruct --include "*.safetensors" --exclude "*00002*"
+
+# 量化筛选
+mirrordl pull lmstudio-community/Llama-3-8B-GGUF --quant q4_k_m
+```
+
+### 🔄 断点续传
+
+下载中断？没关系，重新运行命令会自动从断点继续，不浪费已下载的进度。
+
+### 🔗 缓存兼容
+
+自动创建符号链接，兼容 HuggingFace 和 ModelScope 的缓存目录结构，其他工具可以直接识别已下载的模型。
+
+---
+
+## 快速开始
+
+### 安装
 
 ```bash
 npm install -g mirror-downloader
 ```
 
-Or use directly with npx (no install needed):
+或直接使用 npx：
 
 ```bash
-npx mirror-downloader probe
-npx mirror-downloader pull Qwen/Qwen2.5-0.5B-Instruct
+npx mirror-downloader pull Qwen/Qwen2.5-7B-Instruct --source hf-mirror
 ```
 
-## CLI Usage
-
-### Probe sources
-
-Check latency and availability of all upstream sources:
+### 基本用法
 
 ```bash
-mirror-dl probe
+# 下载模型（自动选择最快源）
+mirrordl pull Qwen/Qwen2.5-7B-Instruct
+
+# 使用 HF Mirror 下载
+mirrordl pull meta-llama/Llama-2-7b --source hf-mirror
+
+# 下载到指定目录
+mirrordl pull Qwen/Qwen2.5-7B-Instruct --output ./models
+
+# ComfyUI 模式（自动分类）
+mirrordl pull black-forest-labs/FLUX.1-dev --comfyui D:\ComfyUI
+
+# 预览下载计划
+mirrordl pull Qwen/Qwen2.5-7B-Instruct --dry-run
 ```
 
-### Pull a repository
+---
 
-Download a model:
+## 配置文件
 
-```bash
-mirror-dl pull Qwen/Qwen2.5-0.5B-Instruct
+在以下位置创建 `config.toml`：
+
+- **Windows**: `%APPDATA%/mirror-dl/config.toml`
+- **Linux**: `~/.config/mirror-dl/config.toml`
+- **macOS**: `~/Library/Application Support/mirror-dl/config.toml`
+
+```toml
+# 默认下载源
+source = "hf-mirror"
+
+# 并发线程数
+threads = 4
+
+# HuggingFace Token（可选）
+token = "hf_xxxxx"
 ```
 
-Download a dataset:
+---
 
-```bash
-mirror-dl pull SwarmSageGuru/Minist --dataset --source hf
-```
+## MCP Server 集成
 
-Select a specific source:
-
-```bash
-mirror-dl pull meta-llama/Llama-2-7b --source hf-mirror
-```
-
-Download selected files only:
-
-```bash
-mirror-dl pull Qwen/Qwen2.5-0.5B-Instruct --file config.json --file tokenizer.json
-```
-
-Filter with globs:
-
-```bash
-mirror-dl pull Qwen/Qwen2.5-0.5B-Instruct --include "*.safetensors" --exclude "*00002*"
-```
-
-Dry run (show plan without downloading):
-
-```bash
-mirror-dl pull Qwen/Qwen2.5-0.5B-Instruct --dry-run
-```
-
-### All options
-
-```
-mirror-dl pull [options] <repoId>
-
-Options:
-  -m, --model              treat as a model repository
-  -d, --dataset            treat as a dataset repository
-  -f, --file <path>        exact file path to download (repeatable)
-  --include <pattern>      glob pattern for files to include (repeatable)
-  --exclude <pattern>      glob pattern for files to exclude (repeatable)
-  --no-symlinks            skip creating cache compatibility symlinks
-  --dry-run                display the download plan without downloading
-  -t, --token <string>     authentication token for private repos
-  -s, --source <kind>      upstream source (hf, hf-mirror, modelscope)
-  --threads <n>            number of concurrent download threads
-  -o, --output <dir>       local output directory
-```
-
-## MCP Server
-
-mirror-downloader includes a built-in MCP (Model Context Protocol) server for AI assistant integration.
-
-### Tools
-
-| Tool | Description |
-|------|-------------|
-| `mirror_dl_pull` | Download a model or dataset repository |
-| `mirror_dl_probe` | Probe sources for latency and availability |
-| `mirror_dl_list_files` | List files in a remote repository |
-
-### Resources
-
-| Resource | Description |
-|----------|-------------|
-| `mirror://config` | Current configuration |
-| `mirror://sources/status` | Source availability status |
-
-### Usage with Claude Desktop
-
-Add to your `claude_desktop_config.json`:
+Mirror Downloader 内置 MCP Server，可以与 Claude Desktop 等 AI 助手集成：
 
 ```json
 {
@@ -118,40 +170,49 @@ Add to your `claude_desktop_config.json`:
 }
 ```
 
-## Configuration
+---
 
-Create a config file at:
-- **Linux**: `~/.config/mirror-dl/config.toml`
-- **macOS**: `~/Library/Application Support/mirror-dl/config.toml`
-- **Windows**: `%APPDATA%/mirror-dl/config.toml`
+## 完整命令参考
 
-Example:
+```
+mirrordl pull [options] <repoId>
 
-```toml
-threads = 4
-token = "hf_xxxxx"
-source = "hf"
-timeout = 10000
+Options:
+  -m, --model              作为模型仓库处理
+  -d, --dataset            作为数据集仓库处理
+  -f, --file <path>        指定下载文件（可重复）
+  --include <pattern>      包含匹配的文件（glob 模式，可重复）
+  --exclude <pattern>      排除匹配的文件（glob 模式，可重复）
+  -q, --quant <type>       量化类型筛选（如 q4_k_m, fp16, awq）
+  --comfyui <root>         ComfyUI 根目录（自动分类模型）
+  --link <target>          缓存兼容链接（hf, modelscope, all）
+  --no-symlinks            跳过创建缓存链接
+  --dry-run                预览下载计划
+  -t, --threads <n>        并发线程数
+  -o, --output <dir>       输出目录
+  -s, --source <kind>      下载源（hf, hf-mirror, modelscope）
+  --hf-token <token>       HuggingFace Token
+  --proxy <url>            HTTP/HTTPS 代理
 ```
 
-## Authentication
+---
 
-Tokens are resolved in this order:
-1. CLI flag (`--token`)
-2. Environment variable (`HF_TOKEN`, `HUGGING_FACE_HUB_TOKEN`, `MS_TOKEN`, `MODELSCOPE_TOKEN`)
-3. Config file
+## 技术架构
 
-## Features
+```
+CLI (mirrordl pull)
+    ↓
+Adapter Layer (HuggingFace / HF Mirror / ModelScope)
+    ↓
+Download Orchestrator (并发控制 + 断点续传)
+    ↓
+TransferX Engine (多连接并行下载)
+    ↓
+HTTP Client (连接池 + 重试 + 代理)
+```
 
-- **Multi-source**: Hugging Face, HF Mirror, ModelScope
-- **Auto-detection**: Automatically selects the best source based on latency
-- **Resumable**: Interrupted downloads resume from where they left off
-- **Chunked transfer**: Large files are downloaded in parallel chunks
-- **Integrity verification**: SHA-256 and MD5 checksum verification
-- **File filtering**: Download specific files with exact paths or glob patterns
-- **Cache links**: Creates compatibility symlinks for HF/ModelScope cache layouts
-- **MCP support**: Built-in MCP server for AI assistant integration
+---
 
-## License
+## 许可证
 
 MIT

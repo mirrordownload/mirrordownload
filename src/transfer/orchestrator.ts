@@ -1,38 +1,31 @@
 /**
- * Download orchestrator.
+ * Download orchestrator — powered by @transferx/downloader.
  *
  * Builds a download plan from a resolved repository and a filter predicate,
- * then executes the plan concurrently with progress reporting.
+ * then executes the plan using DownloadManager for concurrent downloads.
  */
 
-import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import pLimit from 'p-limit';
+import { stat } from 'node:fs/promises';
 import type {
   RemoteFile,
   ResolvedRepo,
   DownloadPlanItem,
 } from '../lib/types.js';
 import type { SourceAdapter } from '../adapters/types.js';
-import { loadResume } from './resume.js';
 import { downloadFile } from './worker.js';
+import type { DownloadProgressInfo } from './worker.js';
 
 // ---------------------------------------------------------------------------
 // Build download plan
 // ---------------------------------------------------------------------------
 
 /**
- * Build a download plan by filtering remote files, computing local target
- * paths, and checking existing resume state.
- *
- * Files that already have a complete local copy (verified against expected
- * hashes/size) are still included in the plan -- the worker will skip them
- * at execution time. This keeps the plan deterministic.
+ * Build a download plan by filtering remote files and computing local target paths.
  *
  * @param repo      - The fully-resolved repository.
  * @param outputDir - Local output directory (e.g. `./models`).
- * @param filter    - Predicate that returns `true` for files that should be
- *                    included in the download plan.
+ * @param filter    - Predicate that returns `true` for files to download.
  * @returns          - An ordered array of {@link DownloadPlanItem}s.
  */
 export async function buildPlan(
@@ -45,19 +38,16 @@ export async function buildPlan(
   for (const file of repo.files) {
     if (!filter(file)) continue;
 
-    const targetPath = join(outputDir, repo.id, file.path);
+    const targetPath = join(outputDir, file.path);
     const partPath = `${targetPath}.part`;
     const statePath = `${targetPath}.resume.json`;
-
-    // Load existing resume state (null if none exists).
-    const resume = await loadResume(statePath);
 
     items.push({
       file,
       targetPath,
       partPath,
       statePath,
-      resume,
+      resume: null, // @transferx/downloader manages its own resume state
     });
   }
 
@@ -68,54 +58,27 @@ export async function buildPlan(
 // Execute download plan
 // ---------------------------------------------------------------------------
 
-/** Options for {@link executePlan}. */
 export interface ExecutePlanOptions {
-  /** Maximum number of concurrent file downloads (default: 3). */
   threads?: number;
-  /** Abort signal for cancelling all downloads. */
   signal?: AbortSignal;
-  /**
-   * Callback invoked before a file download begins.
-   *
-   * @param item  - The download plan item about to be downloaded.
-   * @param index - Zero-based index of this file in the plan.
-   * @param total - Total number of files in the plan.
-   */
+  headers?: Record<string, string>;
   onFileStart?: (item: DownloadPlanItem, index: number, total: number) => void;
-  /**
-   * Callback invoked after a file download completes (or is skipped).
-   *
-   * @param item  - The download plan item that was processed.
-   * @param index - Zero-based index of this file in the plan.
-   * @param total - Total number of files in the plan.
-   */
   onFileComplete?: (item: DownloadPlanItem, index: number, total: number) => void;
-  /** Per-file progress callback forwarded to the download worker. */
-  onProgress?: (bytes: number) => void;
+  onProgress?: (info: DownloadProgressInfo) => void;
 }
 
-/** Result summary returned by {@link executePlan}. */
 export interface ExecutePlanResult {
-  /** Number of files successfully downloaded (or verified existing). */
   downloaded: number;
-  /** Number of files skipped (already complete locally). */
   skipped: number;
-  /** Number of files that failed to download or verify. */
   failed: number;
 }
 
 /**
- * Execute a download plan concurrently, reporting progress via callbacks.
+ * Execute a download plan concurrently.
  *
- * Uses `p-limit` for concurrency control. Each file is downloaded via
- * {@link downloadFile}. Files that are already present and pass integrity
- * checks are counted as skipped without being re-downloaded.
- *
- * @param plan    - The download plan from {@link buildPlan}.
- * @param adapter - The source adapter for generating download URLs.
- * @param repo    - The resolved repository (used for URL generation).
- * @param opts    - Execution options.
- * @returns       - A summary of downloaded, skipped, and failed files.
+ * Each file is downloaded via @transferx/downloader which handles parallel
+ * range downloads, resume, retry, and progress. Files that already exist
+ * with correct size are counted as skipped.
  */
 export async function executePlan(
   plan: DownloadPlanItem[],
@@ -123,60 +86,61 @@ export async function executePlan(
   repo: ResolvedRepo,
   opts: ExecutePlanOptions,
 ): Promise<ExecutePlanResult> {
-  const threads = opts.threads ?? 3;
-  const limit = pLimit(threads);
   const total = plan.length;
-
-  const result: ExecutePlanResult = {
-    downloaded: 0,
-    skipped: 0,
-    failed: 0,
-  };
+  const result: ExecutePlanResult = { downloaded: 0, skipped: 0, failed: 0 };
 
   if (total === 0) return result;
 
-  const tasks = plan.map((item, index) =>
-    limit(async () => {
+  // Determine concurrency: min of threads and plan size.
+  const concurrency = Math.min(opts.threads ?? 3, total);
+
+  // Process files in batches of `concurrency`.
+  for (let i = 0; i < total; i += concurrency) {
+    if (opts.signal?.aborted) break;
+
+    const batch = plan.slice(i, i + concurrency);
+    const promises = batch.map((item, batchIdx) => {
+      const index = i + batchIdx;
       opts.onFileStart?.(item, index, total);
 
-      try {
-        const url = adapter.downloadUrl(repo, item.file.path);
-        await downloadFile(item, url, {
-          signal: opts.signal,
-          onProgress: opts.onProgress,
-        });
-
-        // Determine if the file was actually downloaded or just verified.
-        // If the .part file was never created (target existed), it was skipped.
-        let wasSkipped = false;
+      return (async () => {
         try {
-          await stat(item.partPath);
-          // .part existed -- download happened.
-        } catch {
-          // No .part file -- file was already complete.
-          wasSkipped = true;
-        }
+          const url = adapter.downloadUrl(repo, item.file.path);
 
-        if (wasSkipped) {
-          result.skipped++;
-        } else {
-          result.downloaded++;
-        }
-      } catch (err: unknown) {
-        // Don't count abort as a failure.
-        if (opts.signal?.aborted) {
-          return;
-        }
-        result.failed++;
-        const message = err instanceof Error ? err.message : String(err);
-        console.error(`Failed to download ${item.file.path}: ${message}`);
-      } finally {
-        opts.onFileComplete?.(item, index, total);
-      }
-    }),
-  );
+          // Quick skip: check if target file already exists with correct size.
+          let wasSkipped = false;
+          try {
+            const stats = await stat(item.targetPath);
+            if (item.file.size !== undefined && stats.size === item.file.size) {
+              wasSkipped = true;
+            }
+          } catch {
+            // File doesn't exist — proceed with download.
+          }
 
-  await Promise.all(tasks);
+          if (!wasSkipped) {
+            await downloadFile(item, url, {
+              signal: opts.signal,
+              headers: opts.headers,
+              onProgress: opts.onProgress,
+              concurrency: Math.min(opts.threads ?? 16, 32),
+            });
+          }
+
+          result[wasSkipped ? 'skipped' : 'downloaded']++;
+        } catch (err: unknown) {
+          if (opts.signal?.aborted) return;
+          result.failed++;
+          const message = err instanceof Error ? err.message : String(err);
+          console.error(`Failed to download ${item.file.path}: ${message}`);
+        } finally {
+          opts.onFileComplete?.(item, index, total);
+        }
+      })();
+    });
+
+    await Promise.all(promises);
+  }
 
   return result;
 }

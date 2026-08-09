@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { probeCommand } from './probe.js';
 import { pullCommand } from './pull.js';
+import { closePool } from '../net/client.js';
 
 // ---------------------------------------------------------------------------
 // Version
@@ -71,4 +72,6 @@ program.parseAsync(process.argv).catch((err: unknown) => {
   const message = err instanceof Error ? err.message : String(err);
   console.error(`Fatal: ${message}`);
   process.exit(1);
+}).finally(() => {
+  closePool();
 });
