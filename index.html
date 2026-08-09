@@ -670,6 +670,40 @@
                 <span class="prompt">$</span> <span class="cmd">npm install -g mirror-downloader</span>
             </div>
 
+            <h3 style="margin: 32px 0 16px;">MCP Server 集成</h3>
+            <div style="background: var(--bg-card); border-radius: 12px; padding: 24px; border: 1px solid var(--border); margin-bottom: 24px;">
+                <p style="color: var(--text-secondary); margin-bottom: 16px;">
+                    Mirror Downloader 内置 MCP Server，可以与 Claude Desktop 等 AI 助手无缝集成，让 AI 直接帮你下载模型。
+                </p>
+                <h4 style="color: var(--primary); margin-bottom: 12px;">配置 Claude Desktop</h4>
+                <div class="code-block" style="margin-bottom: 16px;">
+                    <div><span class="comment">// claude_desktop_config.json</span></div>
+                    <div>{</div>
+                    <div>  <span class="value">"mcpServers"</span>: {</div>
+                    <div>    <span class="value">"mirror-downloader"</span>: {</div>
+                    <div>      <span class="value">"command"</span>: <span class="cmd">"npx"</span>,</div>
+                    <div>      <span class="value">"args"</span>: [<span class="cmd">"mirror-downloader"</span>, <span class="cmd">"mcp"</span>]</div>
+                    <div>    }</div>
+                    <div>  }</div>
+                    <div>}</div>
+                </div>
+                <h4 style="color: var(--primary); margin-bottom: 12px;">MCP 工具列表</h4>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
+                    <div style="padding: 12px; background: #1a1a2e; border-radius: 8px;">
+                        <div style="color: var(--secondary); font-weight: 500;">mirror_dl_pull</div>
+                        <div style="color: var(--text-secondary); font-size: 13px;">下载模型或数据集</div>
+                    </div>
+                    <div style="padding: 12px; background: #1a1a2e; border-radius: 8px;">
+                        <div style="color: var(--secondary); font-weight: 500;">mirror_dl_probe</div>
+                        <div style="color: var(--text-secondary); font-size: 13px;">探测源延迟和可用性</div>
+                    </div>
+                    <div style="padding: 12px; background: #1a1a2e; border-radius: 8px;">
+                        <div style="color: var(--secondary); font-weight: 500;">mirror_dl_list_files</div>
+                        <div style="color: var(--text-secondary); font-size: 13px;">列出仓库中的文件</div>
+                    </div>
+                </div>
+            </div>
+
             <h3 style="margin: 32px 0 16px;">基本用法（与 HuggingFace CLI 完全一致）</h3>
 
             <h4 style="margin-bottom: 12px; color: var(--primary);">下载模型</h4>
@@ -720,6 +754,9 @@
 
             <h4 style="margin: 24px 0 12px; color: var(--primary);">其他常用命令</h4>
             <div class="code-block">
+                <div><span class="comment"># 查询模型信息和量化版本</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl find</span> <span class="value">meta-llama/Llama-2-7b</span></div>
+                <br>
                 <div><span class="comment"># 探测源延迟</span></div>
                 <div><span class="prompt">$</span> <span class="cmd">mirrordl probe</span></div>
                 <br>

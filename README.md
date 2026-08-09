@@ -187,8 +187,8 @@ mirrordl pull meta-llama/Llama-2-7b --source hf-mirror
 # 下载到指定目录
 mirrordl pull Qwen/Qwen2.5-7B-Instruct --output ./models
 
-# ComfyUI 模式（自动分类）
-mirrordl pull black-forest-labs/FLUX.1-dev --comfyui D:\ComfyUI
+# 查询模型信息和量化版本
+mirrordl find meta-llama/Llama-2-7b
 
 # 预览下载计划
 mirrordl pull Qwen/Qwen2.5-7B-Instruct --dry-run

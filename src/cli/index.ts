@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { probeCommand } from './probe.js';
 import { pullCommand } from './pull.js';
+import { findCommand } from './find.js';
 import { closePool } from '../net/client.js';
 
 // ---------------------------------------------------------------------------
@@ -58,6 +59,7 @@ program
 // Register sub-commands
 program.addCommand(probeCommand());
 program.addCommand(pullCommand());
+program.addCommand(findCommand());
 
 // Default action: show help when no sub-command is given.
 program.action(() => {
