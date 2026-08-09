@@ -675,9 +675,17 @@
                 <p style="color: var(--text-secondary); margin-bottom: 16px;">
                     Mirror Downloader 内置 MCP Server，可以与 Claude Desktop 等 AI 助手无缝集成，让 AI 直接帮你下载模型。
                 </p>
-                <h4 style="color: var(--primary); margin-bottom: 12px;">配置 Claude Desktop</h4>
+                <h4 style="color: var(--primary); margin-bottom: 12px;">配置方法</h4>
+                <p style="color: var(--text-secondary); font-size: 14px; margin-bottom: 12px;">
+                    在 Claude Desktop 配置文件中添加以下内容：
+                </p>
+                <div style="background: #1a1a2e; border-radius: 8px; padding: 16px; margin-bottom: 16px; font-size: 13px;">
+                    <div style="color: var(--text-secondary); margin-bottom: 8px;">配置文件路径：</div>
+                    <div style="color: var(--accent);">Windows: %APPDATA%\Claude\claude_desktop_config.json</div>
+                    <div style="color: var(--accent);">macOS: ~/Library/Application Support/Claude/claude_desktop_config.json</div>
+                </div>
                 <div class="code-block" style="margin-bottom: 16px;">
-                    <div><span class="comment">// claude_desktop_config.json</span></div>
+                    <div><span class="comment">claude_desktop_config.json</span></div>
                     <div>{</div>
                     <div>  <span class="value">"mcpServers"</span>: {</div>
                     <div>    <span class="value">"mirror-downloader"</span>: {</div>
