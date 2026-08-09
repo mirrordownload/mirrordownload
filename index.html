@@ -585,6 +585,163 @@
                 <div><span class="comment"># 下载到指定目录</span></div>
                 <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">meta-llama/Llama-2-7b</span> <span class="flag">--output</span> <span class="value">./models</span> <span class="flag">--source hf-mirror</span></div>
             </div>
+
+            <h3 style="margin: 48px 0 16px;">高级用法</h3>
+
+            <h4 style="margin-bottom: 12px; color: var(--primary);">文件筛选</h4>
+            <div class="code-block">
+                <div><span class="comment"># 只下载指定文件（可重复使用）</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">meta-llama/Llama-2-7b</span> <span class="flag">--file</span> <span class="value">config.json</span> <span class="flag">--file</span> <span class="value">tokenizer.json</span></div>
+                <br>
+                <div><span class="comment"># 使用 glob 模式包含文件</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--include</span> <span class="value">"*.safetensors"</span></div>
+                <br>
+                <div><span class="comment"># 排除特定文件</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--exclude</span> <span class="value">"*00002*"</span> <span class="flag">--exclude</span> <span class="value">"*00003*"</span></div>
+                <br>
+                <div><span class="comment"># 组合使用：包含 safetensors 但排除大文件</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--include</span> <span class="value">"*.safetensors"</span> <span class="flag">--exclude</span> <span class="value">"*fp16*"</span></div>
+            </div>
+
+            <h4 style="margin: 24px 0 12px; color: var(--primary);">量化筛选</h4>
+            <div class="code-block">
+                <div><span class="comment"># 下载特定量化版本</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">lmstudio-community/Llama-3-8B-GGUF</span> <span class="flag">--quant q4_k_m</span></div>
+                <br>
+                <div><span class="comment"># 其他量化类型：fp16, q8_0, q5_k_m, awq, gguf</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">TheBloke/Llama-2-7B-GGUF</span> <span class="flag">--quant fp16</span></div>
+                <br>
+                <div><span class="comment"># 列出所有可用的量化预设</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="flag">--list-quant</span></div>
+            </div>
+
+            <h4 style="margin: 24px 0 12px; color: var(--primary);">ComfyUI 高级模式</h4>
+            <div class="code-block">
+                <div><span class="comment"># 下载并自动分类到 ComfyUI 目录</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">black-forest-labs/FLUX.1-dev</span> <span class="flag">--comfyui</span> <span class="value">D:\ComfyUI</span></div>
+                <br>
+                <div><span class="comment"># 组合使用：量化 + ComfyUI 自动分类</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">lmstudio-community/Llama-3-8B-GGUF</span> <span class="flag">--comfyui</span> <span class="value">D:\ComfyUI</span> <span class="flag">--quant q4_k_m</span></div>
+                <br>
+                <div><span class="comment"># 下载 LoRA 模型</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">cagliostrolab/animagine-xl-3.1</span> <span class="flag">--comfyui</span> <span class="value">D:\ComfyUI</span> <span class="flag">--include</span> <span class="value">"*lora*"</span></div>
+                <br>
+                <div><span class="comment"># 下载 ControlNet 模型</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">lllyasviel/ControlNet-v1-1</span> <span class="flag">--comfyui</span> <span class="value">D:\ComfyUI</span> <span class="flag">--include</span> <span class="value">"*controlnet*"</span></div>
+            </div>
+
+            <h4 style="margin: 24px 0 12px; color: var(--primary);">源选择与探测</h4>
+            <div class="code-block">
+                <div><span class="comment"># 探测所有源的延迟和可用性</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl probe</span></div>
+                <br>
+                <div><span class="comment"># 指定源下载（hf, hf-mirror, modelscope）</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--source hf-mirror</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--source modelscope</span></div>
+                <br>
+                <div><span class="comment"># 预览下载计划（不实际下载）</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--dry-run</span></div>
+            </div>
+
+            <h4 style="margin: 24px 0 12px; color: var(--primary);">认证与代理</h4>
+            <div class="code-block">
+                <div><span class="comment"># 使用 Token 访问私有仓库</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">meta-llama/Llama-2-7b</span> <span class="flag">--hf-token</span> <span class="value">hf_xxxxx</span></div>
+                <br>
+                <div><span class="comment"># ModelScope Token</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--source modelscope</span> <span class="flag">--modelscope-token</span> <span class="value">xxx</span></div>
+                <br>
+                <div><span class="comment"># 使用代理下载</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--proxy</span> <span class="value">http://127.0.0.1:7890</span></div>
+            </div>
+
+            <h4 style="margin: 24px 0 12px; color: var(--primary);">数据集与仓库类型</h4>
+            <div class="code-block">
+                <div><span class="comment"># 下载数据集</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">SwarmSageGuru/Minist</span> <span class="flag">--dataset</span></div>
+                <br>
+                <div><span class="comment"># 显式指定仓库类型</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">org/repo</span> <span class="flag">--repo-type model</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">org/repo</span> <span class="flag">--repo-type dataset</span></div>
+                <br>
+                <div><span class="comment"># 下载特定分支/版本</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--revision</span> <span class="value">v1.0</span></div>
+            </div>
+
+            <h4 style="margin: 24px 0 12px; color: var(--primary);">缓存兼容链接</h4>
+            <div class="code-block">
+                <div><span class="comment"># 创建 HF 缓存兼容链接</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--link hf</span></div>
+                <br>
+                <div><span class="comment"># 创建 ModelScope 缓存兼容链接</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--link modelscope</span></div>
+                <br>
+                <div><span class="comment"># 同时创建两种兼容链接</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--link all</span></div>
+                <br>
+                <div><span class="comment"># 跳过创建缓存链接</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--no-symlinks</span></div>
+            </div>
+
+            <h4 style="margin: 24px 0 12px; color: var(--primary);">并发控制</h4>
+            <div class="code-block">
+                <div><span class="comment"># 设置并发线程数（默认自动检测）</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--threads</span> <span class="value">8</span></div>
+                <br>
+                <div><span class="comment"># 高并发下载（需要高带宽）</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--threads</span> <span class="value">32</span></div>
+            </div>
+
+            <h4 style="margin: 24px 0 12px; color: var(--primary);">ModelScope 映射</h4>
+            <div class="code-block">
+                <div><span class="comment"># 使用 ModelScope ID 映射（当仓库名不同时）</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span> <span class="flag">--source modelscope</span> <span class="flag">--modelscope-id</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span></div>
+            </div>
+
+            <h4 style="margin: 24px 0 12px; color: var(--primary);">完整参数参考</h4>
+            <div class="code-block" style="font-size: 13px;">
+                <div><span class="comment"># mirror-dl pull 命令完整参数</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="flag">[options]</span> <span class="value">[repoId]</span></div>
+                <br>
+                <div><span class="flag">Arguments:</span></div>
+                <div>  <span class="value">repoId</span>                      repository identifier (e.g. meta-llama/Llama-2-7b)</div>
+                <br>
+                <div><span class="flag">Options:</span></div>
+                <div>  <span class="flag">-m, --model</span> <span class="value">&lt;MODEL_ID&gt;</span>      model repository ID</div>
+                <div>  <span class="flag">-d, --dataset</span> <span class="value">&lt;DATASET_ID&gt;</span>  dataset repository ID</div>
+                <div>  <span class="flag">--repo-type</span> <span class="value">&lt;type&gt;</span>          repository type: model or dataset</div>
+                <div>  <span class="flag">--revision</span> <span class="value">&lt;rev&gt;</span>            specific revision / branch / tag</div>
+                <div>  <span class="flag">-f, --file</span> <span class="value">&lt;path&gt;</span>           exact file path to download (repeatable)</div>
+                <div>  <span class="flag">--include</span> <span class="value">&lt;pattern&gt;</span>         glob pattern for files to include (repeatable)</div>
+                <div>  <span class="flag">--exclude</span> <span class="value">&lt;pattern&gt;</span>         glob pattern for files to exclude (repeatable)</div>
+                <div>  <span class="flag">-q, --quant</span> <span class="value">&lt;type&gt;</span>          quantization version (q4_k_m, fp16, awq, gguf)</div>
+                <div>  <span class="flag">--list-quant</span>                list all available quantization presets</div>
+                <div>  <span class="flag">--link</span> <span class="value">&lt;target&gt;</span>             cache symlink: hf, modelscope, or all</div>
+                <div>  <span class="flag">--interactive</span>              interactive mode with prompts</div>
+                <div>  <span class="flag">--hf-token</span> <span class="value">&lt;token&gt;</span>         Hugging Face authentication token</div>
+                <div>  <span class="flag">--modelscope-token</span> <span class="value">&lt;token&gt;</span> ModelScope authentication token</div>
+                <div>  <span class="flag">--modelscope-id</span> <span class="value">&lt;repo_id&gt;</span> ModelScope repository ID mapping</div>
+                <div>  <span class="flag">--no-symlinks</span>              skip creating cache compatibility symlinks</div>
+                <div>  <span class="flag">--comfyui</span> <span class="value">&lt;root&gt;</span>           ComfyUI root directory</div>
+                <div>  <span class="flag">--dry-run</span>                  display the download plan without downloading</div>
+                <div>  <span class="flag">--token</span> <span class="value">&lt;string&gt;</span>           authentication token for private repos</div>
+                <div>  <span class="flag">-s, --source</span> <span class="value">&lt;kind&gt;</span>        upstream source (hf, hf-mirror, modelscope)</div>
+                <div>  <span class="flag">-t, --threads</span> <span class="value">&lt;n&gt;</span>          number of concurrent download threads</div>
+                <div>  <span class="flag">-o, --output</span> <span class="value">&lt;dir&gt;</span>         local output directory</div>
+                <div>  <span class="flag">--proxy</span> <span class="value">&lt;url&gt;</span>              HTTP/HTTPS proxy URL</div>
+                <div>  <span class="flag">-h, --help</span>                  display help for command</div>
+                <br>
+                <div><span class="comment"># mirror-dl probe 命令</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl probe</span> <span class="flag">[options]</span></div>
+                <br>
+                <div><span class="flag">Options:</span></div>
+                <div>  <span class="flag">--token</span> <span class="value">&lt;string&gt;</span>           authentication token for private repos</div>
+                <div>  <span class="flag">-s, --source</span> <span class="value">&lt;kind&gt;</span>        upstream source (hf, hf-mirror, modelscope)</div>
+                <div>  <span class="flag">-t, --threads</span> <span class="value">&lt;n&gt;</span>          number of concurrent download threads</div>
+                <div>  <span class="flag">-o, --output</span> <span class="value">&lt;dir&gt;</span>         local output directory</div>
+                <div>  <span class="flag">--proxy</span> <span class="value">&lt;url&gt;</span>              HTTP/HTTPS proxy URL</div>
+                <div>  <span class="flag">-h, --help</span>                  display help for command</div>
+            </div>
         </div>
     </section>
 
