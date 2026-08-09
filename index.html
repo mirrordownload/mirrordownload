@@ -673,27 +673,21 @@
             <h3 style="margin: 32px 0 16px;">MCP Server 集成</h3>
             <div style="background: var(--bg-card); border-radius: 12px; padding: 24px; border: 1px solid var(--border); margin-bottom: 24px;">
                 <p style="color: var(--text-secondary); margin-bottom: 16px;">
-                    Mirror Downloader 内置 MCP Server，可以与 Claude Desktop 等 AI 助手无缝集成，让 AI 直接帮你下载模型。
+                    Mirror Downloader 内置 MCP Server，可以与任何支持 MCP 协议的 AI 助手集成（如 Claude Desktop、Cursor、Windsurf 等），让 AI 直接帮你下载模型。
                 </p>
                 <h4 style="color: var(--primary); margin-bottom: 12px;">配置方法</h4>
                 <p style="color: var(--text-secondary); font-size: 14px; margin-bottom: 12px;">
-                    在 Claude Desktop 配置文件中添加以下内容：
+                    在你的 AI 助手配置文件中添加以下内容：
                 </p>
-                <div style="background: #1a1a2e; border-radius: 8px; padding: 16px; margin-bottom: 16px; font-size: 13px;">
-                    <div style="color: var(--text-secondary); margin-bottom: 8px;">配置文件路径：</div>
-                    <div style="color: var(--accent);">Windows: %APPDATA%\Claude\claude_desktop_config.json</div>
-                    <div style="color: var(--accent);">macOS: ~/Library/Application Support/Claude/claude_desktop_config.json</div>
-                </div>
                 <div class="code-block" style="margin-bottom: 16px;">
-                    <div><span class="comment">claude_desktop_config.json</span></div>
-                    <div>{</div>
-                    <div>  <span class="value">"mcpServers"</span>: {</div>
-                    <div>    <span class="value">"mirror-downloader"</span>: {</div>
-                    <div>      <span class="value">"command"</span>: <span class="cmd">"npx"</span>,</div>
-                    <div>      <span class="value">"args"</span>: [<span class="cmd">"mirror-downloader"</span>, <span class="cmd">"mcp"</span>]</div>
-                    <div>    }</div>
-                    <div>  }</div>
-                    <div>}</div>
+                    <div><span class="comment">{</span></div>
+                    <div><span class="value">  "mcpServers"</span>: {</div>
+                    <div><span class="value">    "mirror-downloader"</span>: {</div>
+                    <div><span class="value">      "command"</span>: <span class="cmd">"npx"</span>,</div>
+                    <div><span class="value">      "args"</span>: [<span class="cmd">"mirror-downloader"</span>, <span class="cmd">"mcp"</span>]</div>
+                    <div><span class="value">    }</span></div>
+                    <div><span class="value">  }</span></div>
+                    <div><span class="value">}</span></div>
                 </div>
                 <h4 style="color: var(--primary); margin-bottom: 12px;">MCP 工具列表</h4>
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
