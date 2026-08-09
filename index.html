@@ -516,22 +516,43 @@
         <div class="container">
             <h2 class="section-title"><span>下载速度</span>对比</h2>
             <div class="speed-demo">
+                <h3 style="text-align: center; margin-bottom: 32px; color: var(--text-secondary);">优化前后对比</h3>
                 <div class="speed-bar">
                     <div class="speed-label">优化前</div>
                     <div class="speed-track">
                         <div class="speed-fill before"></div>
                     </div>
-                    <div class="speed-value before">15 MB/s</div>
+                    <div class="speed-value before">10 Mbps</div>
                 </div>
                 <div class="speed-bar">
                     <div class="speed-label">优化后</div>
                     <div class="speed-track">
                         <div class="speed-fill after"></div>
                     </div>
-                    <div class="speed-value after">78 MB/s</div>
+                    <div class="speed-value after">500+ Mbps</div>
                 </div>
                 <div class="speed-note">
                     实测数据：1000Mbps 带宽，下载 DeepSeek-V4-Flash 模型
+                </div>
+                <div style="margin-top: 32px; padding: 20px; background: rgba(16, 185, 129, 0.1); border-radius: 12px; border: 1px solid var(--secondary);">
+                    <h4 style="color: var(--secondary); margin-bottom: 12px;">💬 用户实测反馈</h4>
+                    <p style="color: var(--text-primary); font-style: italic; font-size: 16px;">
+                        "用这个工具之前只有 10Mbps 左右的下载速度，用了以后到了 500Mbps。CDN 有多快就能下载多快。"
+                    </p>
+                </div>
+                <div style="margin-top: 24px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: center;">
+                    <div style="padding: 16px; background: var(--bg-card); border-radius: 8px; border: 1px solid var(--border);">
+                        <div style="font-size: 24px; font-weight: 600; color: var(--primary);">32</div>
+                        <div style="color: var(--text-secondary); font-size: 14px;">并发连接数</div>
+                    </div>
+                    <div style="padding: 16px; background: var(--bg-card); border-radius: 8px; border: 1px solid var(--border);">
+                        <div style="font-size: 24px; font-weight: 600; color: var(--primary);">5</div>
+                        <div style="color: var(--text-secondary); font-size: 14px;">多文件并行</div>
+                    </div>
+                    <div style="padding: 16px; background: var(--bg-card); border-radius: 8px; border: 1px solid var(--border);">
+                        <div style="font-size: 24px; font-weight: 600; color: var(--primary);">50x</div>
+                        <div style="color: var(--text-secondary); font-size: 14px;">速度提升</div>
+                    </div>
                 </div>
             </div>
         </div>

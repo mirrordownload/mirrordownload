@@ -92,7 +92,7 @@ export async function executePlan(
   if (total === 0) return result;
 
   // Determine concurrency: min of threads and plan size.
-  const concurrency = Math.min(opts.threads ?? 3, total);
+  const concurrency = Math.min(opts.threads ?? 5, total);
 
   // Process files in batches of `concurrency`.
   for (let i = 0; i < total; i += concurrency) {
