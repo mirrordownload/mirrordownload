@@ -15,6 +15,7 @@ import { resolveToken, authHeaders } from '../net/auth.js';
 import { probeAll, chooseBest } from '../net/probe.js';
 import { setProxy } from '../net/client.js';
 import { classifyModelFile, getComfyuiModelDir } from '../lib/comfyui.js';
+import { getLmstudioModelDir } from '../lib/lmstudio.js';
 import { buildQuantFilter, listQuantPresets, matchQuant } from '../lib/quant.js';
 import { resolveOutputDir } from '../store/paths.js';
 import { createCompatLinks } from '../store/links.js';
@@ -170,6 +171,7 @@ export function pullCommand(): Command {
       .option('--modelscope-id <repo_id>', 'ModelScope repository ID mapping')
       .option('--no-symlinks', 'skip creating cache compatibility symlinks')
       .option('--comfyui <root>', 'ComfyUI root directory - auto-routes files to correct model subdirs')
+      .option('--lmstudio [root]', 'LM Studio mode - downloads to ~/.lmstudio/models by default')
       .option('--dry-run', 'display the download plan without downloading'),
   );
 
@@ -296,6 +298,7 @@ export function pullCommand(): Command {
 
     // ----- 7. Build download plan ------------------------------------------
     const comfyuiRoot = opts.comfyui;
+    const lmstudioRoot = opts.lmstudio;
 
     if (comfyuiRoot) {
       // ComfyUI mode: classify each file and route to correct subdirectory
@@ -376,6 +379,61 @@ export function pullCommand(): Command {
         `${chalk.green(`${totalDownloaded} downloaded`)}  ` +
         `${chalk.dim(`${totalSkipped} skipped`)}  ` +
         `${(totalFailed > 0 ? chalk.red : chalk.dim)(`${totalFailed} failed`)}`,
+      );
+
+    } else if (lmstudioRoot !== undefined) {
+      // LM Studio mode: download to ~/.lmstudio/models/<repoId> or custom root
+      const lmstudioModelDir = lmstudioRoot === true
+        ? getLmstudioModelDir(effectiveRepoId)
+        : getLmstudioModelDir(effectiveRepoId, lmstudioRoot);
+
+      console.log(chalk.bold('  LM Studio mode:') + chalk.cyan(` ${lmstudioModelDir}\n`));
+
+      const { buildPlan, executePlan } = await import('../transfer/orchestrator.js');
+      const plan: DownloadPlanItem[] = await buildPlan(repo, lmstudioModelDir, filter);
+
+      if (plan.length === 0) {
+        console.log(chalk.yellow('\n  No files matched the given filters.'));
+        process.exit(0);
+      }
+
+      // Display plan
+      displayPlan(plan, lmstudioModelDir);
+
+      if (cliOpts.dryRun) {
+        console.log(chalk.yellow('  Dry run — no files downloaded.\n'));
+        return;
+      }
+
+      console.log(chalk.bold('  Downloading...\n'));
+
+      // Calculate total size for progress display
+      const totalSize = plan.reduce((sum, item) => sum + (item.file.size ?? 0), 0);
+      const progressDisplay = createProgressDisplay(totalSize);
+
+      const result = await executePlan(plan, adapter, repo, {
+        threads: cliOpts.threads ?? config.threads,
+        headers,
+        onFileStart: (item, index, total) => {
+          const pct = Math.round(((index + 1) / total) * 100);
+          console.log(
+            chalk.dim(`  [${index + 1}/${total}] ${pct}% `) +
+            truncatePath(item.file.path),
+          );
+          progressDisplay.setFileInfo(index, total, item.file.path);
+        },
+        onProgress: (info) => {
+          progressDisplay.update(info);
+        },
+      });
+
+      progressDisplay.finish();
+
+      console.log(
+        chalk.bold('\n  Summary: ') +
+        `${chalk.green(`${result.downloaded} downloaded`)}  ` +
+        `${chalk.dim(`${result.skipped} skipped`)}  ` +
+        `${(result.failed > 0 ? chalk.red : chalk.dim)(`${result.failed} failed`)}`,
       );
 
     } else {
