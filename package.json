@@ -36,7 +36,7 @@
     "llm"
   ],
   "author": "",
-  "license": "MIT",
+  "license": "BSL-1.1",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
     "@transferx/downloader": "^1.3.4",
