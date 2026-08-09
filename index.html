@@ -358,7 +358,8 @@
             font-size: 15px;
             border: 1px solid var(--border);
             overflow-x: auto;
-            white-space: pre;
+            white-space: pre-wrap;
+            word-wrap: break-word;
         }
 
         .code-block .prompt {
@@ -680,16 +681,14 @@
                 <p style="color: var(--text-secondary); font-size: 14px; margin-bottom: 12px;">
                     在你的 AI 助手配置文件中添加以下内容：
                 </p>
-                <div class="code-block" style="margin-bottom: 16px;">
-                    <div><span class="comment">{</span></div>
-                    <div><span class="value">  "mcpServers"</span>: {</div>
-                    <div><span class="value">    "mirror-downloader"</span>: {</div>
-                    <div><span class="value">      "command"</span>: <span class="cmd">"npx"</span>,</div>
-                    <div><span class="value">      "args"</span>: [<span class="cmd">"mirror-downloader"</span>, <span class="cmd">"mcp"</span>]</div>
-                    <div><span class="value">    }</span></div>
-                    <div><span class="value">  }</span></div>
-                    <div><span class="value">}</span></div>
-                </div>
+                <div class="code-block" style="margin-bottom: 16px;"><div><span class="comment">{</span></div>
+<div><span class="value">  "mcpServers"</span>: {</div>
+<div><span class="value">    "mirror-downloader"</span>: {</div>
+<div><span class="value">      "command"</span>: <span class="cmd">"npx"</span>,</div>
+<div><span class="value">      "args"</span>: [<span class="cmd">"mirror-downloader"</span>, <span class="cmd">"mcp"</span>]</div>
+<div><span class="value">    }</span></div>
+<div><span class="value">  }</span></div>
+<div><span class="value">}</span></div></div>
                 <h4 style="color: var(--primary); margin-bottom: 12px;">MCP 工具列表</h4>
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
                     <div style="padding: 12px; background: #1a1a2e; border-radius: 8px;">
