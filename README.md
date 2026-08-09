@@ -66,6 +66,21 @@ mirrordl pull black-forest-labs/FLUX.1-dev --comfyui D:\ComfyUI
 mirrordl pull lmstudio-community/Llama-3-8B-GGUF --comfyui D:\ComfyUI --quant q4_k_m
 ```
 
+### 🤖 LM Studio 完美适配
+
+**一键下载到 LM Studio 模型目录**
+
+```bash
+# 下载模型到 ~/.lmstudio/models（默认路径）
+mirrordl pull lmstudio-community/DeepSeek-V4-Flash-0731-GGUF --lmstudio
+
+# 下载到自定义 LM Studio 目录
+mirrordl pull meta-llama/Llama-2-7b --lmstudio D:\LMStudio
+
+# 下载特定量化版本
+mirrordl pull lmstudio-community/Llama-3-8B-GGUF --lmstudio --quant q4_k_m
+```
+
 ### 🔍 智能源选择
 
 ```bash
