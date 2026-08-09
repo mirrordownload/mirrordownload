@@ -255,6 +255,7 @@
             width: 120px;
             font-size: 14px;
             color: var(--text-secondary);
+            flex-shrink: 0;
         }
 
         .speed-track {
@@ -272,10 +273,10 @@
             display: flex;
             align-items: center;
             justify-content: flex-end;
-            padding-right: 12px;
             font-size: 14px;
             font-weight: 600;
             transition: width 1s ease-out;
+            min-width: 80px;
         }
 
         .speed-fill.before {
@@ -286,6 +287,23 @@
         .speed-fill.after {
             background: linear-gradient(90deg, #10b981, #3b82f6);
             width: 66%;
+        }
+
+        .speed-value {
+            width: 120px;
+            text-align: right;
+            font-size: 14px;
+            font-weight: 600;
+            flex-shrink: 0;
+            margin-left: 12px;
+        }
+
+        .speed-value.before {
+            color: #f59e0b;
+        }
+
+        .speed-value.after {
+            color: #10b981;
         }
 
         .speed-note {
@@ -501,14 +519,16 @@
                 <div class="speed-bar">
                     <div class="speed-label">优化前</div>
                     <div class="speed-track">
-                        <div class="speed-fill before">15 MB/s</div>
+                        <div class="speed-fill before"></div>
                     </div>
+                    <div class="speed-value before">15 MB/s</div>
                 </div>
                 <div class="speed-bar">
                     <div class="speed-label">优化后</div>
                     <div class="speed-track">
-                        <div class="speed-fill after">78 MB/s</div>
+                        <div class="speed-fill after"></div>
                     </div>
+                    <div class="speed-value after">78 MB/s</div>
                 </div>
                 <div class="speed-note">
                     实测数据：1000Mbps 带宽，下载 DeepSeek-V4-Flash 模型
