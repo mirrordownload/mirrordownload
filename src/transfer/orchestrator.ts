@@ -39,16 +39,8 @@ export async function buildPlan(
     if (!filter(file)) continue;
 
     const targetPath = join(outputDir, file.path);
-    const partPath = `${targetPath}.part`;
-    const statePath = `${targetPath}.resume.json`;
 
-    items.push({
-      file,
-      targetPath,
-      partPath,
-      statePath,
-      resume: null, // @transferx/downloader manages its own resume state
-    });
+    items.push({ file, targetPath });
   }
 
   return items;
@@ -91,8 +83,14 @@ export async function executePlan(
 
   if (total === 0) return result;
 
-  // Determine concurrency: min of threads and plan size.
-  const concurrency = Math.min(opts.threads ?? 5, total);
+  // Determine concurrency: min of threads and plan size. Guard against
+  // non-finite / non-positive values from the CLI (e.g. `--threads abc` parses
+  // to NaN, `--threads 0` would make the batch loop spin forever).
+  const rawThreads = opts.threads ?? 5;
+  const threads = Number.isFinite(rawThreads) && rawThreads >= 1
+    ? Math.floor(rawThreads)
+    : 5;
+  const concurrency = Math.min(threads, total);
 
   // Process files in batches of `concurrency`.
   for (let i = 0; i < total; i += concurrency) {

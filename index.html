@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mirror Downloader - AI 模型高速下载工具</title>
+    <meta name="description" content="国内 AI 模型下载终极工具 —— 内置镜像源 + IDM 级自适应并发引擎，CDN 波动时动态新建连接，1000Mbps 带宽实测 500+ Mbps">
     <style>
         :root {
             --primary: #3b82f6;
@@ -232,6 +233,181 @@
             font-size: 15px;
         }
 
+        /* Dynamic Connection Section */
+        .dynamic-section {
+            padding: 80px 0;
+            background: rgba(59, 130, 246, 0.08);
+        }
+
+        .dynamic-hero {
+            text-align: center;
+            max-width: 760px;
+            margin: 0 auto 48px;
+        }
+
+        .dynamic-hero h3 {
+            font-size: 26px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            color: var(--primary);
+        }
+
+        .dynamic-hero p {
+            color: var(--text-secondary);
+            font-size: 16px;
+        }
+
+        .dynamic-ramp {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 32px;
+            margin-bottom: 40px;
+        }
+
+        .ramp-title {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+
+        .ramp-bars {
+            display: flex;
+            align-items: flex-end;
+            gap: 6px;
+            height: 120px;
+        }
+
+        .ramp-bar {
+            flex: 1;
+            background: linear-gradient(180deg, #3b82f6, #1d4ed8);
+            border-radius: 4px 4px 0 0;
+            position: relative;
+            min-height: 4px;
+            opacity: 0.85;
+        }
+
+        .ramp-bar.dip {
+            background: linear-gradient(180deg, #f59e0b, #b45309);
+        }
+
+        .ramp-bar .conn-label {
+            position: absolute;
+            top: -22px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 11px;
+            color: var(--text-secondary);
+            white-space: nowrap;
+        }
+
+        .ramp-phases {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 16px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border);
+            gap: 12px;
+        }
+
+        .ramp-phase {
+            flex: 1;
+            text-align: center;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .ramp-phase strong {
+            display: block;
+            font-size: 15px;
+            color: var(--text-primary);
+            margin-bottom: 4px;
+        }
+
+        .ramp-phase .badge {
+            display: inline-block;
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            margin-bottom: 6px;
+        }
+
+        .badge-dip {
+            background: rgba(245, 158, 11, 0.2);
+            color: var(--accent);
+        }
+
+        .badge-ok {
+            background: rgba(16, 185, 129, 0.2);
+            color: var(--secondary);
+        }
+
+        /* Dynamic comparison table */
+        .dynamic-compare {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-top: 40px;
+        }
+
+        .compare-card {
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 32px;
+            border: 1px solid var(--border);
+        }
+
+        .compare-card h4 {
+            font-size: 18px;
+            margin-bottom: 16px;
+        }
+
+        .compare-card.plain h4 {
+            color: var(--text-secondary);
+        }
+
+        .compare-card.smart h4 {
+            color: var(--secondary);
+        }
+
+        .compare-card ul {
+            list-style: none;
+        }
+
+        .compare-card li {
+            padding: 8px 0;
+            padding-left: 28px;
+            position: relative;
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+
+        .compare-card.plain li::before {
+            content: '✗';
+            position: absolute;
+            left: 0;
+            color: #ef4444;
+            font-weight: bold;
+        }
+
+        .compare-card.smart li::before {
+            content: '✓';
+            position: absolute;
+            left: 0;
+            color: var(--secondary);
+            font-weight: bold;
+        }
+
+        .dynamic-points {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 24px;
+            margin-top: 40px;
+        }
+
         /* Speed Section */
         .speed-section {
             padding: 80px 0;
@@ -449,6 +625,15 @@
             .problem-card, .speed-demo {
                 padding: 24px;
             }
+
+            .dynamic-compare {
+                grid-template-columns: 1fr;
+            }
+
+            .ramp-phases {
+                flex-direction: column;
+                gap: 16px;
+            }
         }
     </style>
 </head>
@@ -456,12 +641,12 @@
     <!-- Hero -->
     <section class="hero">
         <div class="container">
-            <div class="hero-badge">🚀 为国内用户打造</div>
+            <div class="hero-badge">🚀 动态连接管理 · CDN 波动也能拉满速度</div>
             <h1>Mirror Downloader</h1>
-            <p>解决 AI 模型下载难题的终极工具。环境变量设了没用？这个工具帮你真正实现镜像源下载。</p>
+            <p>国内 AI 模型下载的终极工具。内置镜像源 + 自适应并发引擎，CDN 波动时自动新建连接，普通工具降速干等，它能把速度拉满。</p>
             <div class="hero-buttons">
                 <a href="https://www.npmjs.com/package/mirror-downloader" class="btn btn-primary">npm install -g mirror-downloader</a>
-                <a href="https://github.com/your-username/mirror-downloader" class="btn btn-secondary">GitHub</a>
+                <a href="https://github.com/mirrordownload/mirrordownload" class="btn btn-secondary">GitHub</a>
             </div>
         </div>
     </section>
@@ -549,7 +734,7 @@
                 <div class="solution-card">
                     <div class="solution-icon">⚡</div>
                     <h3>极速下载体验</h3>
-                    <p>32 个并发连接并行下载，充分利用带宽。实测 1000Mbps 带宽可跑满 500Mbps+，是普通下载方式的 50 倍以上。</p>
+                    <p>自适应并发引擎自动调节 8~64 条连接，充分利用带宽。实测 1000Mbps 带宽可跑满 500Mbps+，是普通下载方式的 50 倍以上。</p>
                 </div>
                 <div class="solution-card">
                     <div class="solution-icon">🎨</div>
@@ -570,6 +755,109 @@
                     <div class="solution-icon">📊</div>
                     <h3>实时速度显示</h3>
                     <p>终端显示当前下载速度、平均速度、进度百分比和预估剩余时间，一目了然。</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Dynamic Connection Management -->
+    <section class="dynamic-section">
+        <div class="container">
+            <div class="dynamic-hero">
+                <h2 class="section-title">核心能力：<span>动态连接管理</span></h2>
+                <h3>CDN 有多快，就跑到多快——波动来了，自动补回来</h3>
+                <p>
+                    国内访问 CDN 经常波动，普通软件一旦降速就干等着。
+                    Mirror Downloader 内置自适应并发引擎，实时监测连接质量，波动时动态新建连接，尽可能把速度拉满。
+                </p>
+            </div>
+
+            <!-- Ramp visualization -->
+            <div class="dynamic-ramp">
+                <div class="ramp-title">
+                    <span>连接数随时间自动调整示意</span>
+                    <span>8 — 64 条连接</span>
+                </div>
+                <div class="ramp-bars">
+                    <div class="ramp-bar" style="height:30%"><span class="conn-label">8</span></div>
+                    <div class="ramp-bar" style="height:40%"><span class="conn-label">12</span></div>
+                    <div class="ramp-bar" style="height:52%"><span class="conn-label">16</span></div>
+                    <div class="ramp-bar" style="height:64%"><span class="conn-label">24</span></div>
+                    <div class="ramp-bar" style="height:78%"><span class="conn-label">32</span></div>
+                    <div class="ramp-bar" style="height:92%"><span class="conn-label">48</span></div>
+                    <div class="ramp-bar" style="height:100%"><span class="conn-label">64</span></div>
+                    <!-- CDN 波动 → 降速 -->
+                    <div class="ramp-bar dip" style="height:60%"><span class="conn-label" style="color:#f59e0b">波动↓</span></div>
+                    <div class="ramp-bar dip" style="height:45%"><span class="conn-label" style="color:#f59e0b">降速</span></div>
+                    <!-- 引擎自动加连接 → 速度恢复 -->
+                    <div class="ramp-bar" style="height:58%"><span class="conn-label">+连接</span></div>
+                    <div class="ramp-bar" style="height:76%"><span class="conn-label">+连接</span></div>
+                    <div class="ramp-bar" style="height:92%"><span class="conn-label">恢复</span></div>
+                    <div class="ramp-bar" style="height:100%"><span class="conn-label">64</span></div>
+                </div>
+                <div class="ramp-phases">
+                    <div class="ramp-phase">
+                        <span class="badge badge-ok">启动</span>
+                        <strong>从 8 条连接爬坡</strong>
+                        吞吐量提升 ≥5% 才加连接
+                    </div>
+                    <div class="ramp-phase">
+                        <span class="badge badge-dip">波动</span>
+                        <strong>CDN 不稳定，速度骤降</strong>
+                        错误率 >30% 立即收缩
+                    </div>
+                    <div class="ramp-phase">
+                        <span class="badge badge-ok">恢复</span>
+                        <strong>引擎自动新建连接补回</strong>
+                        网络恢复后持续加到上限
+                    </div>
+                </div>
+            </div>
+
+            <!-- Side-by-side comparison -->
+            <div class="dynamic-compare">
+                <div class="compare-card plain">
+                    <h4>❌ 普通下载工具</h4>
+                    <ul>
+                        <li>固定连接数，CDN 波动时只能干等</li>
+                        <li>速度掉了全凭运气，没有自动恢复</li>
+                        <li>错误连接不会及时切换</li>
+                        <li>1000Mbps 带宽只能跑到 10-50 Mbps</li>
+                    </ul>
+                </div>
+                <div class="compare-card smart">
+                    <h4>✅ Mirror Downloader</h4>
+                    <ul>
+                        <li>实时监测吞吐量，波动时自动新建连接补速</li>
+                        <li>连接错误率升高立即收缩，不在坏连接上浪费时间</li>
+                        <li>每 3 秒评估一次，持续寻找当前最快的连接数</li>
+                        <li>实测 500+ Mbps，CDN 有多快就能跑多快</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Three key principles -->
+            <div class="dynamic-points">
+                <div class="feature-item">
+                    <div class="feature-icon">📈</div>
+                    <div class="feature-text">
+                        <h4>吞吐量爬山算法</h4>
+                        <p>新增连接只有在能带来 ≥5% 速度提升时才被采用，杜绝盲目加连接浪费资源</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">🛡️</div>
+                    <div class="feature-text">
+                        <h4>错误率双重保险</h4>
+                        <p>单块重试 + 全局收缩：错误率 >30% 立即减少连接，<5% 才尝试增加</p>
+                    </div>
+                </div>
+                <div class="feature-item">
+                    <div class="feature-icon">♻️</div>
+                    <div class="feature-text">
+                        <h4>网络恢复即刻加速</h4>
+                        <p>每 3 秒评估一次，网络一旦恢复就持续加连接到上限，不会停在低速</p>
+                    </div>
                 </div>
             </div>
         </div>
@@ -606,8 +894,8 @@
                 </div>
                 <div style="margin-top: 24px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: center;">
                     <div style="padding: 16px; background: var(--bg-card); border-radius: 8px; border: 1px solid var(--border);">
-                        <div style="font-size: 24px; font-weight: 600; color: var(--primary);">32</div>
-                        <div style="color: var(--text-secondary); font-size: 14px;">并发连接数</div>
+                        <div style="font-size: 24px; font-weight: 600; color: var(--primary);">8~64</div>
+                        <div style="color: var(--text-secondary); font-size: 14px;">动态并发连接数</div>
                     </div>
                     <div style="padding: 16px; background: var(--bg-card); border-radius: 8px; border: 1px solid var(--border);">
                         <div style="font-size: 24px; font-weight: 600; color: var(--primary);">5</div>
@@ -841,10 +1129,8 @@
                 <div>  <span class="flag">-q, --quant</span> <span class="value">&lt;type&gt;</span>          quantization version (q4_k_m, fp16, awq, gguf)</div>
                 <div>  <span class="flag">--list-quant</span>                list all available quantization presets</div>
                 <div>  <span class="flag">--link</span> <span class="value">&lt;target&gt;</span>             cache symlink: hf, modelscope, or all</div>
-                <div>  <span class="flag">--interactive</span>              interactive mode with prompts</div>
                 <div>  <span class="flag">--hf-token</span> <span class="value">&lt;token&gt;</span>         Hugging Face authentication token</div>
                 <div>  <span class="flag">--modelscope-token</span> <span class="value">&lt;token&gt;</span> ModelScope authentication token</div>
-                <div>  <span class="flag">--modelscope-id</span> <span class="value">&lt;repo_id&gt;</span> ModelScope repository ID mapping</div>
                 <div>  <span class="flag">--no-symlinks</span>              skip creating cache compatibility symlinks</div>
                 <div>  <span class="flag">--comfyui</span> <span class="value">&lt;root&gt;</span>           ComfyUI root directory</div>
                 <div>  <span class="flag">--lmstudio</span> <span class="value">[root]</span>          LM Studio mode (~/.lmstudio/models)</div>
@@ -875,6 +1161,13 @@
         <div class="container">
             <h2 class="section-title"><span>更多</span>功能</h2>
             <div class="features-grid">
+                <div class="feature-item">
+                    <div class="feature-icon">🧭</div>
+                    <div class="feature-text">
+                        <h4>动态连接管理</h4>
+                        <p>8~64 条连接自动调节，CDN 波动时实时新建连接补速</p>
+                    </div>
+                </div>
                 <div class="feature-item">
                     <div class="feature-icon">🔍</div>
                     <div class="feature-text">
@@ -926,8 +1219,9 @@
         <div class="container">
             <p>Mirror Downloader &copy; 2026 | BSL 1.1 License | 为 AI 开发者打造</p>
             <p style="margin-top: 8px;">
-                <a href="https://github.com/your-username/mirror-downloader" style="color: var(--primary); text-decoration: none;">GitHub</a> &middot;
-                <a href="https://www.npmjs.com/package/mirror-downloader" style="color: var(--primary); text-decoration: none;">npm</a>
+                <a href="https://github.com/mirrordownload/mirrordownload" style="color: var(--primary); text-decoration: none;">GitHub</a> &middot;
+                <a href="https://www.npmjs.com/package/mirror-downloader" style="color: var(--primary); text-decoration: none;">npm</a> &middot;
+                <a href="mailto:mirrordownload@163.com" style="color: var(--primary); text-decoration: none;">mirrordownload@163.com</a>
             </p>
         </div>
     </footer>

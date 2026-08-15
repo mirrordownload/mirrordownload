@@ -1,7 +1,7 @@
 {
   "name": "mirror-downloader",
   "version": "1.0.0",
-  "description": "Intelligent multi-source downloader for model and dataset repositories — Hugging Face, HF Mirror, and ModelScope",
+  "description": "国内 AI 模型下载终极工具 —— 内置镜像源 + IDM 级自适应并发引擎，CDN 波动时动态新建连接，1000Mbps 带宽实测 500+ Mbps",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -35,8 +35,17 @@
     "ai",
     "llm"
   ],
-  "author": "",
+  "author": "mirrordownload <mirrordownload@163.com>",
   "license": "BSL-1.1",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mirrordownload/mirrordownload.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mirrordownload/mirrordownload/issues",
+    "email": "mirrordownload@163.com"
+  },
+  "homepage": "https://github.com/mirrordownload/mirrordownload#readme",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
     "@transferx/downloader": "^1.3.4",

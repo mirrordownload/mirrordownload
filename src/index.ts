@@ -13,8 +13,6 @@ export {
   type RemoteFile,
   type ResolvedRepo,
   type DownloadPlanItem,
-  type ResumeState,
-  type ChunkState,
   type ProbeResult,
   type PullOptions,
   type ProbeOptions,

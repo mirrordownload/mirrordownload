@@ -16,7 +16,7 @@ import { probeAll, chooseBest } from '../net/probe.js';
 import { setProxy } from '../net/client.js';
 import { classifyModelFile, getComfyuiModelDir } from '../lib/comfyui.js';
 import { getLmstudioModelDir } from '../lib/lmstudio.js';
-import { buildQuantFilter, listQuantPresets, matchQuant } from '../lib/quant.js';
+import { listQuantPresets, matchQuant } from '../lib/quant.js';
 import { resolveOutputDir } from '../store/paths.js';
 import { createCompatLinks } from '../store/links.js';
 import {
@@ -28,7 +28,7 @@ import {
   type RemoteFile,
   type ResolvedRepo,
 } from '../lib/types.js';
-import { addCommonOptions, parseRepoType, parseSourceChoice } from './shared.js';
+import { addCommonOptions, parseSourceChoice } from './shared.js';
 import type { DownloadProgressInfo } from '../transfer/worker.js';
 
 // ---------------------------------------------------------------------------
@@ -67,21 +67,24 @@ function displayPlan(plan: DownloadPlanItem[], outputDir: string): void {
  */
 function createProgressDisplay(totalSize: number) {
   let lastUpdateTime = Date.now();
-  let lastBytes = 0;
-  let totalDownloaded = 0;
+  let completedBytes = 0;
   let currentFileIndex = 0;
   let totalFiles = 0;
-  let currentFileName = '';
 
   return {
-    setFileInfo(index: number, total: number, fileName: string) {
+    setFileInfo(index: number, total: number) {
       currentFileIndex = index;
       totalFiles = total;
-      currentFileName = truncatePath(fileName);
+    },
+
+    addCompleted(bytes: number) {
+      completedBytes += bytes;
     },
 
     update(info: DownloadProgressInfo) {
-      totalDownloaded = info.downloadedBytes;
+      // Current file's bytes ride on top of the bytes already written by
+      // previous files, so the total doesn't jump backward between files.
+      const totalDownloaded = completedBytes + info.downloadedBytes;
       const now = Date.now();
       const elapsed = (now - lastUpdateTime) / 1000;
 
@@ -165,10 +168,8 @@ export function pullCommand(): Command {
       .option('-q, --quant <type>', 'download specific quantization version (e.g. q4_k_m, fp16, awq, gguf)')
       .option('--list-quant', 'list all available quantization presets')
       .option('--link <target>', 'cache symlink target: hf, modelscope, or all')
-      .option('--interactive', 'interactive mode with prompts')
       .option('--hf-token <token>', 'Hugging Face authentication token')
       .option('--modelscope-token <token>', 'ModelScope authentication token')
-      .option('--modelscope-id <repo_id>', 'ModelScope repository ID mapping')
       .option('--no-symlinks', 'skip creating cache compatibility symlinks')
       .option('--comfyui <root>', 'ComfyUI root directory - auto-routes files to correct model subdirs')
       .option('--lmstudio [root]', 'LM Studio mode - downloads to ~/.lmstudio/models by default')
@@ -230,7 +231,8 @@ export function pullCommand(): Command {
       exclude: opts.exclude,
       token,
       threads: opts.threads,
-      noSymlinks: opts.noSymlinks,
+      // commander's --no-symlinks sets opts.symlinks to false (default true).
+      noSymlinks: opts.symlinks === false,
       dryRun: opts.dryRun,
     };
 
@@ -333,6 +335,12 @@ export function pullCommand(): Command {
       }
       console.log('');
 
+      // Dry-run: the classification summary above is the plan; stop here.
+      if (cliOpts.dryRun) {
+        console.log(chalk.yellow('  Dry run — no files downloaded.\n'));
+        return;
+      }
+
       // Build and execute plans per subdirectory
       let totalDownloaded = 0;
       let totalSkipped = 0;
@@ -360,10 +368,13 @@ export function pullCommand(): Command {
               chalk.dim(`  [${index + 1}/${total}] ${pct}% `) +
               truncatePath(item.file.path),
             );
-            progressDisplay.setFileInfo(index, total, item.file.path);
+            progressDisplay.setFileInfo(index, total);
           },
           onProgress: (info) => {
             progressDisplay.update(info);
+          },
+          onFileComplete: (item) => {
+            progressDisplay.addCompleted(item.file.size ?? 0);
           },
         });
 
@@ -420,10 +431,13 @@ export function pullCommand(): Command {
             chalk.dim(`  [${index + 1}/${total}] ${pct}% `) +
             truncatePath(item.file.path),
           );
-          progressDisplay.setFileInfo(index, total, item.file.path);
+          progressDisplay.setFileInfo(index, total);
         },
         onProgress: (info) => {
           progressDisplay.update(info);
+        },
+        onFileComplete: (item) => {
+          progressDisplay.addCompleted(item.file.size ?? 0);
         },
       });
 
@@ -478,10 +492,13 @@ export function pullCommand(): Command {
             chalk.dim(`  [${index + 1}/${total}] ${pct}% `) +
             truncatePath(item.file.path),
           );
-          progressDisplay.setFileInfo(index, total, item.file.path);
+          progressDisplay.setFileInfo(index, total);
         },
         onProgress: (info) => {
           progressDisplay.update(info);
+        },
+        onFileComplete: (item) => {
+          progressDisplay.addCompleted(item.file.size ?? 0);
         },
       });
 

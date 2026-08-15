@@ -1,65 +1,37 @@
 Business Source License 1.1
 
-Licensor: mirror-downloader contributors
-Licensed Work: mirror-downloader
+Licensor: mirrordownload <mirrordownload@163.com>
+Licensed Work: Mirror Downloader
+Additional Use Grant: You may not use the Licensed Work for a Production Environment.
+
+"Production Environment" means an environment used for commercial or competitive purposes, where the Licensed Work is used by or made available to an end user who has paid the Licensor a commercial licensing fee.
+
+"Change" means any modification, derivative work, or porting of the Licensed Work.
+
+"Change License" means either: (i) the Apache License, Version 2.0, or (ii) any later version of the Business Source License, in each case as published by the Licensor.
+
 Change Date: 2030-01-01
-Change License: Apache License, Version 2.0
 
-Additional Use Grant: You may use the Licensed Work for non-commercial purposes,
-including research, education, and personal projects. Commercial use requires
-a separate license agreement.
+1. Use Grant
 
-Business Source License 1.1
+Subject to the terms and conditions of this License, Licensor grants you a non-exclusive, royalty-free, limited license to use, reproduce, modify, and distribute the Licensed Work, in whole or in part, in source code or binary form, solely for non-production purposes.
 
-The Business Source License (the "License"); you may not use this file except
-in compliance with the License. You may obtain a copy of the License at
+This includes personal study, academic research, and open-source projects that are not used commercially.
 
-  https://mariadb.com/bsl11/
+For production use, you must obtain a commercial license from the Licensor at mirrordownload@163.com.
 
-Unless required by applicable law or agreed to in writing, software distributed
-under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
-CONDITIONS OF ANY KIND, either express or implied. See the License for the
-specific language governing permissions and limitations under the License.
+2. Change Date
 
-Licensed Work
+On the Change Date, the Licensed Work will be available under the Change License. The Licensor reserves the right to change the Change License.
 
-The Licensor makes the licensed software available under the License with the
-Licensed Work being "mirror-downloader".
+3. Trademarks
 
-Change Date
+This License does not grant permission to use the trade names, trademarks, service marks, or product names of the Licensor, except as required for reasonable and customary use in describing the origin of the Licensed Work.
 
-The Change Date is four (4) years from the date the Licensor first makes the
-Licensed Work available under the License, or such earlier date as designated
-by the Licensor.
+4. Disclaimer of Warranty
 
-Change License
+The Licensed Work is provided "as is", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose, and noninfringement.
 
-The Change License shall be either: (i) the Apache License, Version 2.0; or
-(ii) a license that permits the use, copying, modification, and distribution
-of the Licensed Work as part of a larger work under a license that meets the
-OSI Open Source Definition.
+5. Limitation of Liability
 
-Additional Use Grant
-
-The Licensor grants you permission to use the Licensed Work for non-commercial
-purposes, including but not limited to:
-
-- Research and education
-- Personal projects and experimentation
-- Evaluation and testing
-- Open source contributions
-
-Commercial use, defined as any use intended for or resulting in commercial
-advantage or monetary compensation, requires a separate license agreement.
-
-Notice
-
-You must include a copy of this license in any copy of the Licensed Work. If
-you receive the Licensed Work in source form, you must include this license in
-the documentation accompanying any distribution of the Licensed Work.
-
-No Warranty
-
-THE LICENSED WORK IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OR
-CONDITIONS OF ANY KIND, either express or implied. See the License for the
-specific language governing permissions and limitations under the License.
+In no event shall the Licensor be liable for any claim, damages, or other liability, whether in an action of contract, tort, or otherwise, arising from, out of, or in connection with the Licensed Work or the use or other dealings in the Licensed Work.

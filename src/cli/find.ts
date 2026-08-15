@@ -10,6 +10,7 @@ import { resolveToken } from '../net/auth.js';
 import { setProxy } from '../net/client.js';
 import { formatBytes, truncatePath, chalk } from '../lib/format.js';
 import { addCommonOptions, parseSourceChoice } from './shared.js';
+import { RepoType } from '../lib/types.js';
 
 // ---------------------------------------------------------------------------
 // findCommand
@@ -72,7 +73,7 @@ export function findCommand(): Command {
 
       repo = await adapter.resolve(
         effectiveRepoId,
-        opts.repoType === 'dataset' ? 'dataset' : 'model',
+        opts.repoType === 'dataset' ? RepoType.Dataset : RepoType.Model,
         opts.revision,
       );
     } catch (err: unknown) {

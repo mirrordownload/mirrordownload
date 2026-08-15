@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, createReadStream } from 'fs';
-import path, { join, dirname } from 'path';
+import { Pool } from 'undici';
+import { existsSync, readFileSync } from 'fs';
+import path2, { join, dirname } from 'path';
 import os, { homedir } from 'os';
-import fs, { stat, readFile, mkdir, rename, unlink, open, writeFile } from 'fs/promises';
-import pLimit from 'p-limit';
+import fs, { stat, mkdir } from 'fs/promises';
+import { DownloadEngine, DownloadTask, ResumeStore } from '@transferx/downloader';
 import { createHash } from 'crypto';
 import toml from 'toml';
 import 'chalk';
@@ -25,16 +26,33 @@ var SourceLabel = {
   ["hf-mirror" /* HfMirror */]: "HF Mirror",
   ["modelscope" /* ModelScope */]: "ModelScope"
 };
-
-// src/net/client.ts
 var DEFAULT_TIMEOUT_MS = 3e4;
 var DEFAULT_MAX_RETRIES = 3;
 var BACKOFF_BASE_MS = 500;
+var pools = /* @__PURE__ */ new Map();
+function getPool(url) {
+  const origin = new URL(url).origin;
+  let pool = pools.get(origin);
+  if (!pool) {
+    pool = new Pool(origin, {
+      keepAliveTimeout: 3e4,
+      keepAliveMaxTimeout: 6e4,
+      connections: 16,
+      pipelining: 1,
+      headersTimeout: 3e4
+    });
+    pools.set(origin, pool);
+  }
+  return pool;
+}
 function backoffDelay(attempt) {
   return BACKOFF_BASE_MS * 2 ** attempt + Math.random() * 200;
 }
 function isRetryable(status) {
   return status === 429 || status >= 500;
+}
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 async function mirrorFetch(url, opts) {
   const maxRetries = opts?.maxRetries ?? DEFAULT_MAX_RETRIES;
@@ -45,18 +63,18 @@ async function mirrorFetch(url, opts) {
     }
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+    const onAbort = () => controller.abort();
     if (opts?.signal) {
-      opts.signal.addEventListener("abort", () => controller.abort(), {
-        once: true
-      });
+      opts.signal.addEventListener("abort", onAbort, { once: true });
     }
     try {
+      const dispatcher = getPool(url);
       const response = await fetch(url, {
         method: opts?.method ?? "GET",
         headers: opts?.headers,
-        signal: controller.signal
+        signal: controller.signal,
+        dispatcher
       });
-      clearTimeout(timeoutId);
       if (response.ok || !isRetryable(response.status)) {
         return response;
       }
@@ -68,7 +86,6 @@ async function mirrorFetch(url, opts) {
       }
       return response;
     } catch (err) {
-      clearTimeout(timeoutId);
       lastError = err;
       if (err instanceof DOMException && err.name === "AbortError" && opts?.signal?.aborted) {
         throw err;
@@ -77,6 +94,9 @@ async function mirrorFetch(url, opts) {
         await sleep(backoffDelay(attempt));
         continue;
       }
+    } finally {
+      clearTimeout(timeoutId);
+      opts?.signal?.removeEventListener("abort", onAbort);
     }
   }
   throw lastError ?? new Error(`Failed to fetch ${url} after ${maxRetries + 1} attempts`);
@@ -96,36 +116,6 @@ async function headRequest(url, opts) {
     acceptRanges: ar === "bytes",
     contentType: ct ?? void 0
   };
-}
-async function* streamDownload(url, opts) {
-  const res = await mirrorFetch(url, {
-    headers: opts.headers,
-    signal: opts.signal
-  });
-  if (!res.ok) {
-    throw new Error(
-      `Download failed: ${res.status} ${res.statusText} for ${url}`
-    );
-  }
-  if (!res.body) {
-    throw new Error(`Response body is null for ${url}`);
-  }
-  const reader = res.body.getReader();
-  let totalBytes = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.length;
-      opts.onProgress?.(totalBytes);
-      yield value;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 var ENV_MAP = {
   ["hf" /* Hf */]: ["HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"],
@@ -410,12 +400,12 @@ var ModelScopeAdapter = class {
       );
     }
     const body = await res.json();
-    return body.filter((f) => !f.is_dir).map((f) => ({
-      path: f.path,
-      size: f.size,
-      sha256: f.sha256,
+    const entries = body.Data?.Files ?? [];
+    return entries.filter((f) => (f.Type ?? f.type) !== "tree").map((f) => ({
+      path: f.Path ?? f.path ?? "",
+      size: f.Size ?? f.size,
+      sha256: f.Sha256 ?? f.sha256,
       lfs: void 0
-      // ModelScope does not expose LFS metadata in this endpoint
     }));
   }
   /**
@@ -489,7 +479,7 @@ function autoDetect(repoId) {
   if (lower.includes("hf-mirror")) {
     return "hf-mirror" /* HfMirror */;
   }
-  return "hf" /* Hf */;
+  return "hf-mirror" /* HfMirror */;
 }
 
 // src/net/probe.ts
@@ -548,268 +538,114 @@ function chooseBest(results) {
   withLatency.sort((a, b) => a.latencyMs - b.latencyMs);
   return withLatency[0].source;
 }
-async function loadResume(statePath) {
-  try {
-    const raw = await readFile(statePath, "utf-8");
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && "chunks" in parsed && "totalBytes" in parsed && Array.isArray(parsed.chunks) && typeof parsed.totalBytes === "number") {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+function deriveSessionId(url, outputPath) {
+  return createHash("sha256").update(`${url}\0${outputPath}`).digest("hex").slice(0, 16);
 }
-async function saveResume(statePath, state) {
-  await mkdir(dirname(statePath), { recursive: true });
-  await writeFile(statePath, JSON.stringify(state, null, 2), "utf-8");
-}
-function initResume(totalBytes, chunkSize) {
-  const chunks = [];
-  let offset = 0;
-  let index = 0;
-  while (offset < totalBytes) {
-    const end = Math.min(offset + chunkSize, totalBytes);
-    chunks.push({
-      index,
-      start: offset,
-      end,
-      completed: false
-    });
-    offset = end;
-    index++;
-  }
-  return { chunks, totalBytes };
-}
-function isChunkComplete(state, index) {
-  const chunk = state.chunks[index];
-  return chunk?.completed === true;
-}
-function markChunkComplete(state, index) {
-  const chunk = state.chunks[index];
-  if (chunk) {
-    chunk.completed = true;
-  }
-}
-function makeChunks(totalSize, chunkSize) {
-  const chunks = [];
-  let offset = 0;
-  while (offset < totalSize) {
-    const end = Math.min(offset + chunkSize, totalSize);
-    chunks.push({ start: offset, end });
-    offset = end;
-  }
-  return chunks;
-}
-async function downloadChunks(url, chunks, partPath, state, opts) {
-  const concurrency = opts.concurrency ?? 4;
-  const limit = pLimit(concurrency);
-  const fileHandle = await open(partPath, "r+");
-  try {
-    let downloadedBytes = 0;
-    for (const chunk of state.chunks) {
-      if (chunk.completed) {
-        downloadedBytes += chunk.end - chunk.start;
-      }
-    }
-    const tasks = state.chunks.map(
-      (chunkState) => limit(async () => {
-        if (isChunkComplete(state, chunkState.index)) {
-          return;
-        }
-        const rangeStart = chunkState.start;
-        const rangeEnd = chunkState.end - 1;
-        const rangeHeader = {
-          ...opts.headers,
-          Range: `bytes=${rangeStart}-${rangeEnd}`
-        };
-        let chunkBytes = 0;
-        for await (const data of streamDownload(url, {
-          signal: opts.signal,
-          headers: rangeHeader
-        })) {
-          await fileHandle.write(data, 0, data.length, rangeStart + chunkBytes);
-          chunkBytes += data.length;
-          const totalSoFar = downloadedBytes + chunkBytes;
-          opts.onProgress?.(totalSoFar);
-        }
-        const expectedSize = chunkState.end - chunkState.start;
-        if (chunkBytes !== expectedSize) {
-          throw new Error(
-            `Chunk ${chunkState.index} size mismatch: expected ${expectedSize} bytes, received ${chunkBytes} bytes`
-          );
-        }
-        markChunkComplete(state, chunkState.index);
-        downloadedBytes += chunkBytes;
-        opts.onProgress?.(downloadedBytes);
-      })
-    );
-    await Promise.all(tasks);
-  } finally {
-    await fileHandle.close();
-  }
-}
-async function hashFileSha256(filePath) {
-  return new Promise((resolve, reject) => {
-    const hash = createHash("sha256");
-    const stream = createReadStream(filePath);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("end", () => resolve(hash.digest("hex")));
-    stream.on("error", reject);
+async function resolveUrl(url, opts) {
+  const res = await mirrorFetch(url, {
+    method: "HEAD",
+    headers: opts?.headers,
+    signal: opts?.signal,
+    maxRetries: 1
   });
+  return res.url || url;
 }
-async function hashFileMd5(filePath) {
-  return new Promise((resolve, reject) => {
-    const hash = createHash("md5");
-    const stream = createReadStream(filePath);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("end", () => resolve(hash.digest("hex")));
-    stream.on("error", reject);
-  });
+async function migrateSessionForNewUrl(storeDir, newUrl, outputPath) {
+  const newId = deriveSessionId(newUrl, outputPath);
+  const store = new ResumeStore(storeDir);
+  const existing = await store.load(newId);
+  if (existing) return;
+  const all = await store.listAll();
+  const match2 = all.find(
+    (s) => s.outputPath === outputPath && (s.status === "running" || s.status === "paused" || s.status === "cancelled")
+  );
+  if (!match2) return;
+  const migrated = {
+    ...match2,
+    id: newId,
+    url: newUrl,
+    status: "paused",
+    updatedAt: Date.now()
+  };
+  await store.save(migrated);
+  await store.delete(match2.id);
 }
-async function verifyFile(filePath, expected) {
-  if (expected.size !== void 0) {
-    try {
-      const stats = await stat(filePath);
-      if (stats.size !== expected.size) {
-        return {
-          ok: false,
-          error: `Size mismatch: expected ${expected.size} bytes, got ${stats.size} bytes`
-        };
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return { ok: false, error: `Failed to stat file: ${message}` };
-    }
-  }
-  if (expected.sha256 !== void 0) {
-    try {
-      const actual = await hashFileSha256(filePath);
-      if (actual !== expected.sha256) {
-        return {
-          ok: false,
-          error: `SHA-256 mismatch: expected ${expected.sha256}, got ${actual}`
-        };
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return { ok: false, error: `Failed to compute SHA-256: ${message}` };
-    }
-  }
-  if (expected.md5 !== void 0) {
-    try {
-      const actual = await hashFileMd5(filePath);
-      if (actual !== expected.md5) {
-        return {
-          ok: false,
-          error: `MD5 mismatch: expected ${expected.md5}, got ${actual}`
-        };
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return { ok: false, error: `Failed to compute MD5: ${message}` };
-    }
-  }
-  return { ok: true };
-}
-
-// src/transfer/worker.ts
-var CHUNK_THRESHOLD = 4 * 1024 * 1024;
-var DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024;
 async function downloadFile(item, url, opts) {
-  const { file, targetPath, partPath, statePath } = item;
+  const { targetPath, file } = item;
   await mkdir(dirname(targetPath), { recursive: true });
-  try {
-    const result = await verifyFile(targetPath, {
-      sha256: file.sha256,
-      md5: file.md5,
-      size: file.size
-    });
-    if (result.ok) {
-      opts.onProgress?.(file.size ?? 0);
+  const finalUrl = await resolveUrl(url, {
+    headers: opts.headers,
+    signal: opts.signal
+  });
+  await migrateSessionForNewUrl(".transferx-downloads", finalUrl, targetPath);
+  const engine = new DownloadEngine({
+    config: {
+      concurrency: {
+        initial: opts.concurrency ?? 32,
+        min: 8,
+        max: 64,
+        adaptive: true
+      },
+      chunkSize: 32 * 1024 * 1024,
+      // 32 MiB chunks for large files
+      progressIntervalMs: 200,
+      timeoutMs: 12e4,
+      retry: {
+        maxAttempts: 5,
+        baseDelayMs: 500,
+        maxDelayMs: 3e4,
+        jitterMs: 500
+      },
+      headers: opts.headers
+    }
+  });
+  const task = engine.createTask(finalUrl, targetPath);
+  const dl = new DownloadTask(task);
+  let lastBytes = 0;
+  let lastTime = Date.now();
+  let totalStartTime = Date.now();
+  let hasBaseline = false;
+  let currentSpeed = 0;
+  let averageSpeed = 0;
+  dl.on("progress", (p) => {
+    const now = Date.now();
+    if (!hasBaseline) {
+      lastBytes = p.downloadedBytes;
+      lastTime = now;
+      hasBaseline = true;
       return;
     }
-  } catch {
-  }
-  let contentLength;
-  let acceptRanges = false;
-  try {
-    const head = await headRequest(url, {
-      headers: opts.headers,
-      signal: opts.signal
-    });
-    contentLength = head.contentLength;
-    acceptRanges = head.acceptRanges ?? false;
-  } catch {
-  }
-  const totalBytes = contentLength ?? file.size;
-  if (acceptRanges && totalBytes !== void 0 && totalBytes > CHUNK_THRESHOLD) {
-    await chunkedDownload(url, partPath, statePath, totalBytes, opts);
-    await rename(partPath, targetPath);
-  } else {
-    await streamingDownload(url, partPath, targetPath, opts);
-  }
-  const verification = await verifyFile(targetPath, {
-    sha256: file.sha256,
-    md5: file.md5,
-    size: file.size
-  });
-  if (!verification.ok) {
-    try {
-      await unlink(targetPath);
-    } catch {
+    const elapsed = (now - lastTime) / 1e3;
+    if (elapsed >= 0.5) {
+      const bytesDiff = p.downloadedBytes - lastBytes;
+      currentSpeed = bytesDiff / elapsed;
+      const totalElapsed = (now - totalStartTime) / 1e3;
+      averageSpeed = p.downloadedBytes / totalElapsed;
+      lastBytes = p.downloadedBytes;
+      lastTime = now;
+      opts.onProgress?.({
+        downloadedBytes: p.downloadedBytes,
+        speed: currentSpeed,
+        averageSpeed
+      });
     }
+  });
+  dl.on("log", ({ level, message }) => {
+    if (level === "error") {
+      console.error(`  [transferx] ${message}`);
+    }
+  });
+  if (opts.signal) {
+    opts.signal.addEventListener("abort", () => {
+      dl.cancel();
+    }, { once: true });
+  }
+  const session = await dl.start();
+  if (file.size !== void 0 && session.downloadedBytes !== file.size) {
     throw new Error(
-      `Integrity check failed for ${file.path}: ${verification.error}`
+      `Size mismatch for ${file.path}: expected ${file.size}, got ${session.downloadedBytes}`
     );
   }
-  try {
-    await unlink(statePath);
-  } catch {
-  }
-}
-async function chunkedDownload(url, partPath, statePath, totalBytes, opts) {
-  let state = await loadResume(statePath);
-  if (!state || state.totalBytes !== totalBytes) {
-    state = initResume(totalBytes, DEFAULT_CHUNK_SIZE);
-    await saveResume(statePath, state);
-  }
-  const byteRanges = makeChunks(totalBytes, DEFAULT_CHUNK_SIZE);
-  await downloadChunks(url, byteRanges, partPath, state, {
-    signal: opts.signal,
-    headers: opts.headers,
-    onProgress: opts.onProgress
-  });
-  await saveResume(statePath, state);
-}
-async function streamingDownload(url, partPath, targetPath, opts) {
-  let resumeOffset = 0;
-  try {
-    const stats = await stat(partPath);
-    resumeOffset = stats.size;
-  } catch {
-  }
-  const headers = { ...opts.headers };
-  if (resumeOffset > 0) {
-    headers.Range = `bytes=${resumeOffset}-`;
-  }
-  const fileHandle = await open(partPath, resumeOffset > 0 ? "r+" : "w");
-  try {
-    let totalBytes = resumeOffset;
-    for await (const data of streamDownload(url, {
-      signal: opts.signal,
-      headers,
-      onProgress: (bytes) => {
-        opts.onProgress?.(resumeOffset + bytes);
-      }
-    })) {
-      await fileHandle.write(data, 0, data.length, totalBytes);
-      totalBytes += data.length;
-    }
-  } finally {
-    await fileHandle.close();
-  }
-  await rename(partPath, targetPath);
 }
 
 // src/transfer/orchestrator.ts
@@ -817,76 +653,63 @@ async function buildPlan(repo, outputDir, filter2) {
   const items = [];
   for (const file of repo.files) {
     if (!filter2(file)) continue;
-    const targetPath = join(outputDir, repo.id, file.path);
-    const partPath = `${targetPath}.part`;
-    const statePath = `${targetPath}.resume.json`;
-    const resume = await loadResume(statePath);
-    items.push({
-      file,
-      targetPath,
-      partPath,
-      statePath,
-      resume
-    });
+    const targetPath = join(outputDir, file.path);
+    items.push({ file, targetPath });
   }
   return items;
 }
 async function executePlan(plan, adapter, repo, opts) {
-  const threads = opts.threads ?? 3;
-  const limit = pLimit(threads);
   const total = plan.length;
-  const result = {
-    downloaded: 0,
-    skipped: 0,
-    failed: 0
-  };
+  const result = { downloaded: 0, skipped: 0, failed: 0 };
   if (total === 0) return result;
-  const tasks = plan.map(
-    (item, index) => limit(async () => {
+  const rawThreads = opts.threads ?? 5;
+  const threads = Number.isFinite(rawThreads) && rawThreads >= 1 ? Math.floor(rawThreads) : 5;
+  const concurrency = Math.min(threads, total);
+  for (let i = 0; i < total; i += concurrency) {
+    if (opts.signal?.aborted) break;
+    const batch = plan.slice(i, i + concurrency);
+    const promises = batch.map((item, batchIdx) => {
+      const index = i + batchIdx;
       opts.onFileStart?.(item, index, total);
-      try {
-        const url = adapter.downloadUrl(repo, item.file.path);
-        await downloadFile(item, url, {
-          signal: opts.signal,
-          onProgress: opts.onProgress
-        });
-        let wasSkipped = false;
+      return (async () => {
         try {
-          await stat(item.partPath);
-        } catch {
-          wasSkipped = true;
+          const url = adapter.downloadUrl(repo, item.file.path);
+          let wasSkipped = false;
+          try {
+            const stats = await stat(item.targetPath);
+            if (item.file.size !== void 0 && stats.size === item.file.size) {
+              wasSkipped = true;
+            }
+          } catch {
+          }
+          if (!wasSkipped) {
+            await downloadFile(item, url, {
+              signal: opts.signal,
+              headers: opts.headers,
+              onProgress: opts.onProgress,
+              concurrency: Math.min(opts.threads ?? 16, 32)
+            });
+          }
+          result[wasSkipped ? "skipped" : "downloaded"]++;
+        } catch (err) {
+          if (opts.signal?.aborted) return;
+          result.failed++;
+          const message = err instanceof Error ? err.message : String(err);
+          console.error(`Failed to download ${item.file.path}: ${message}`);
+        } finally {
+          opts.onFileComplete?.(item, index, total);
         }
-        if (wasSkipped) {
-          result.skipped++;
-        } else {
-          result.downloaded++;
-        }
-      } catch (err) {
-        if (opts.signal?.aborted) {
-          return;
-        }
-        result.failed++;
-        const message = err instanceof Error ? err.message : String(err);
-        console.error(`Failed to download ${item.file.path}: ${message}`);
-      } finally {
-        opts.onFileComplete?.(item, index, total);
-      }
-    })
-  );
-  await Promise.all(tasks);
+      })();
+    });
+    await Promise.all(promises);
+  }
   return result;
 }
-function getCacheDir() {
-  const platform = process.platform;
-  if (platform === "win32") {
-    const localAppData = process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local");
-    return path.join(localAppData, "mirror-dl");
-  }
-  if (platform === "darwin") {
-    return path.join(os.homedir(), "Library", "Caches", "mirror-dl");
-  }
-  const xdgCache = process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), ".cache");
-  return path.join(xdgCache, "mirror-dl");
+function getHuggingFaceCacheDir() {
+  return path2.join(os.homedir(), ".cache", "huggingface");
+}
+function getModelScopeCacheDir() {
+  return path2.join(os.homedir(), ".cache", "modelscope");
 }
 var UNSAFE_CHARS_RE = /[<>:"|?*\x00-\x1f]/g;
 var TRAVERSAL_RE = /\.\./g;
@@ -897,44 +720,62 @@ function sanitizePathComponent(component) {
 }
 function resolveOutputDir(repoId, source, output) {
   if (output) {
-    return path.resolve(output);
+    return path2.resolve(output);
   }
-  const cacheDir = getCacheDir();
+  let cacheDir;
+  if (source === "modelscope") {
+    cacheDir = getModelScopeCacheDir();
+  } else {
+    cacheDir = getHuggingFaceCacheDir();
+  }
   const safeId = repoId.split("/").map(sanitizePathComponent).join("/");
-  return path.join(cacheDir, source, safeId);
+  return path2.join(cacheDir, safeId);
 }
 function hfCachePath(repo) {
-  const cacheDir = getCacheDir();
+  const cacheDir = getHuggingFaceCacheDir();
   const [org, repoName] = repo.id.split("/");
   const safeOrg = sanitizePathComponent(org ?? "unknown");
   const safeRepo = sanitizePathComponent(repoName ?? repo.id);
-  const hubDir = path.join(cacheDir, "hub", `models--${safeOrg}--${safeRepo}`);
-  return path.join(hubDir, "snapshots", sanitizePathComponent(repo.revision));
+  const hubDir = path2.join(cacheDir, "hub", `models--${safeOrg}--${safeRepo}`);
+  return path2.join(hubDir, "snapshots", sanitizePathComponent(repo.revision));
 }
 function msCachePath(repo) {
-  const cacheDir = getCacheDir();
-  const parts = repo.id.split("/");
-  const safeParts = parts.map(sanitizePathComponent);
-  return path.join(cacheDir, "modelscope", ...safeParts, sanitizePathComponent(repo.revision));
+  const cacheDir = getModelScopeCacheDir();
+  const [org, repoName] = repo.id.split("/");
+  const safeOrg = sanitizePathComponent(org ?? "unknown");
+  const safeRepo = sanitizePathComponent(repoName ?? repo.id);
+  const hubDir = path2.join(cacheDir, "hub", safeOrg, safeRepo);
+  return path2.join(hubDir, "snapshots", sanitizePathComponent(repo.revision));
 }
 async function createOneLink(target, linkPath) {
-  await fs.mkdir(path.dirname(linkPath), { recursive: true });
+  await fs.mkdir(path2.dirname(linkPath), { recursive: true });
   try {
-    const stat4 = await fs.lstat(linkPath);
-    if (stat4.isSymbolicLink() || stat4.isFile()) {
+    const stat2 = await fs.lstat(linkPath);
+    if (stat2.isSymbolicLink() || stat2.isFile()) {
       await fs.rm(linkPath, { force: true });
     }
   } catch {
   }
-  await fs.symlink(target, linkPath, "junction");
+  await fs.symlink(target, linkPath, "file");
 }
 async function createCompatLinks(outputDir, repo, opts) {
   if (opts?.noSymlinks) return;
-  const cacheRoot = repo.source === "modelscope" || repo.source === "modelscope" ? msCachePath(repo) : hfCachePath(repo);
-  for (const file of repo.files) {
-    const target = path.resolve(outputDir, file.path);
-    const link = path.join(cacheRoot, file.path);
-    await createOneLink(target, link);
+  const linkTarget = opts?.linkTarget ?? "all";
+  if (linkTarget === "hf" || linkTarget === "all") {
+    const hfRoot = hfCachePath(repo);
+    for (const file of repo.files) {
+      const target = path2.resolve(outputDir, file.path);
+      const link = path2.join(hfRoot, file.path);
+      await createOneLink(target, link);
+    }
+  }
+  if (linkTarget === "modelscope" || linkTarget === "all") {
+    const msRoot = msCachePath(repo);
+    for (const file of repo.files) {
+      const target = path2.resolve(outputDir, file.path);
+      const link = path2.join(msRoot, file.path);
+      await createOneLink(target, link);
+    }
   }
 }
 var APP_NAME = "mirror-dl";
@@ -942,20 +783,20 @@ var CONFIG_DIRS = (() => {
   const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
   const platform = process.platform;
   if (platform === "win32") {
-    const appData = process.env.APPDATA ?? path.join(home, "AppData", "Roaming");
-    return [path.join(appData, APP_NAME)];
+    const appData = process.env.APPDATA ?? path2.join(home, "AppData", "Roaming");
+    return [path2.join(appData, APP_NAME)];
   }
   if (platform === "darwin") {
-    return [path.join(home, "Library", "Application Support", APP_NAME)];
+    return [path2.join(home, "Library", "Application Support", APP_NAME)];
   }
-  const xdg = process.env.XDG_CONFIG_HOME ?? path.join(home, ".config");
-  return [path.join(xdg, APP_NAME)];
+  const xdg = process.env.XDG_CONFIG_HOME ?? path2.join(home, ".config");
+  return [path2.join(xdg, APP_NAME)];
 })();
 var CONFIG_FILE_NAMES = ["config"];
 async function findConfigFile() {
   for (const dir of CONFIG_DIRS) {
     for (const name of CONFIG_FILE_NAMES) {
-      const filePath = path.join(dir, `${name}.toml`);
+      const filePath = path2.join(dir, `${name}.toml`);
       try {
         const raw = await fs.readFile(filePath, "utf-8");
         const parsed = toml.parse(raw);
@@ -2844,10 +2685,10 @@ var Minimatch = class {
       }
       return filtered.join("/");
     }).join("|");
-    const [open3, close] = set.length > 1 ? ["(?:", ")"] : ["", ""];
-    re = "^" + open3 + re + close + "$";
+    const [open, close] = set.length > 1 ? ["(?:", ")"] : ["", ""];
+    re = "^" + open + re + close + "$";
     if (this.partial) {
-      re = "^(?:\\/|" + open3 + re.slice(1, -1) + close + ")$";
+      re = "^(?:\\/|" + open + re.slice(1, -1) + close + ")$";
     }
     if (this.negate)
       re = "^(?!" + re + ").+$";

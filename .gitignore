@@ -1,6 +1,7 @@
 node_modules/
-dist/
 .transferx-downloads/
 .ua/
 tempdownload/
-test-download.mjs\ndist/\n*.tgz
+test-download.mjs
+.review_diff_tmp.txt
+*.tgz

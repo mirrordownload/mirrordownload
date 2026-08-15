@@ -46,36 +46,12 @@ interface ResolvedRepo {
     /** All files available at the resolved revision. */
     files: RemoteFile[];
 }
-/** State of a single chunk within a resumable download. */
-interface ChunkState {
-    /** Zero-based chunk index. */
-    index: number;
-    /** Inclusive start byte offset. */
-    start: number;
-    /** Exclusive end byte offset. */
-    end: number;
-    /** Whether this chunk has been fully downloaded. */
-    completed: boolean;
-}
-/** Tracks resume progress for a partially downloaded file. */
-interface ResumeState {
-    /** Per-chunk completion state. */
-    chunks: ChunkState[];
-    /** Total expected size of the file in bytes. */
-    totalBytes: number;
-}
 /** A single item in the download plan. */
 interface DownloadPlanItem {
     /** The remote file metadata. */
     file: RemoteFile;
     /** Final destination path on disk. */
     targetPath: string;
-    /** Temporary path for the in-progress download. */
-    partPath: string;
-    /** Path to the JSON resume-state file. */
-    statePath: string;
-    /** Existing resume state, or null if starting fresh. */
-    resume: ResumeState | null;
 }
 /** Result of probing a source for availability and latency. */
 interface ProbeResult {
@@ -236,8 +212,8 @@ declare function getAdapter(kind: SourceKind, opts?: {
  *    namespace pattern (e.g. `"AI-ModelScope/..."`), return
  *    {@link SourceKind.ModelScope}.
  * 2. If the id contains `hf-mirror`, return {@link SourceKind.HfMirror}.
- * 3. For the standard `"org/repo"` pattern (two slash-separated segments
- *    with no dots in the org part), default to {@link SourceKind.Hf}.
+ * 3. For any other id, default to {@link SourceKind.HfMirror} — the mirror
+ *    is generally the fastest reachable source for most regions.
  *
  * This is a best-effort guess; the user can always override with an
  * explicit `--source` flag.
@@ -285,73 +261,53 @@ declare function chooseBest(results: ProbeResult[]): SourceKind;
 declare function resolveToken(source: SourceKind, cliToken?: string): string | undefined;
 
 /**
- * Download orchestrator.
+ * Single-file download worker — powered by @transferx/downloader.
+ *
+ * Uses the library's parallel chunk engine with byte-level resume,
+ * adaptive concurrency, and crash-safe session persistence.
+ */
+
+interface DownloadProgressInfo {
+    downloadedBytes: number;
+    speed: number;
+    averageSpeed: number;
+}
+
+/**
+ * Download orchestrator — powered by @transferx/downloader.
  *
  * Builds a download plan from a resolved repository and a filter predicate,
- * then executes the plan concurrently with progress reporting.
+ * then executes the plan using DownloadManager for concurrent downloads.
  */
 
 /**
- * Build a download plan by filtering remote files, computing local target
- * paths, and checking existing resume state.
- *
- * Files that already have a complete local copy (verified against expected
- * hashes/size) are still included in the plan -- the worker will skip them
- * at execution time. This keeps the plan deterministic.
+ * Build a download plan by filtering remote files and computing local target paths.
  *
  * @param repo      - The fully-resolved repository.
  * @param outputDir - Local output directory (e.g. `./models`).
- * @param filter    - Predicate that returns `true` for files that should be
- *                    included in the download plan.
+ * @param filter    - Predicate that returns `true` for files to download.
  * @returns          - An ordered array of {@link DownloadPlanItem}s.
  */
 declare function buildPlan(repo: ResolvedRepo, outputDir: string, filter: (f: RemoteFile) => boolean): Promise<DownloadPlanItem[]>;
-/** Options for {@link executePlan}. */
 interface ExecutePlanOptions {
-    /** Maximum number of concurrent file downloads (default: 3). */
     threads?: number;
-    /** Abort signal for cancelling all downloads. */
     signal?: AbortSignal;
-    /**
-     * Callback invoked before a file download begins.
-     *
-     * @param item  - The download plan item about to be downloaded.
-     * @param index - Zero-based index of this file in the plan.
-     * @param total - Total number of files in the plan.
-     */
+    headers?: Record<string, string>;
     onFileStart?: (item: DownloadPlanItem, index: number, total: number) => void;
-    /**
-     * Callback invoked after a file download completes (or is skipped).
-     *
-     * @param item  - The download plan item that was processed.
-     * @param index - Zero-based index of this file in the plan.
-     * @param total - Total number of files in the plan.
-     */
     onFileComplete?: (item: DownloadPlanItem, index: number, total: number) => void;
-    /** Per-file progress callback forwarded to the download worker. */
-    onProgress?: (bytes: number) => void;
+    onProgress?: (info: DownloadProgressInfo) => void;
 }
-/** Result summary returned by {@link executePlan}. */
 interface ExecutePlanResult {
-    /** Number of files successfully downloaded (or verified existing). */
     downloaded: number;
-    /** Number of files skipped (already complete locally). */
     skipped: number;
-    /** Number of files that failed to download or verify. */
     failed: number;
 }
 /**
- * Execute a download plan concurrently, reporting progress via callbacks.
+ * Execute a download plan concurrently.
  *
- * Uses `p-limit` for concurrency control. Each file is downloaded via
- * {@link downloadFile}. Files that are already present and pass integrity
- * checks are counted as skipped without being re-downloaded.
- *
- * @param plan    - The download plan from {@link buildPlan}.
- * @param adapter - The source adapter for generating download URLs.
- * @param repo    - The resolved repository (used for URL generation).
- * @param opts    - Execution options.
- * @returns       - A summary of downloaded, skipped, and failed files.
+ * Each file is downloaded via @transferx/downloader which handles parallel
+ * range downloads, resume, retry, and progress. Files that already exist
+ * with correct size are counted as skipped.
  */
 declare function executePlan(plan: DownloadPlanItem[], adapter: SourceAdapter, repo: ResolvedRepo, opts: ExecutePlanOptions): Promise<ExecutePlanResult>;
 
@@ -360,14 +316,19 @@ declare function executePlan(plan: DownloadPlanItem[], adapter: SourceAdapter, r
  *
  * Computes output directories, platform-appropriate cache locations,
  * and sanitises path components for safe filesystem operations.
+ *
+ * Default download paths:
+ * - HuggingFace / HF Mirror: `~/.cache/huggingface`
+ * - ModelScope: `~/.cache/modelscope`
  */
 
 /**
  * Compute the output directory for a downloaded repository.
  *
  * - If `output` is explicitly provided, it is used as-is.
- * - Otherwise, the default location is
- *   `{cacheDir}/{source}/{repoId}`.
+ * - Otherwise, uses the standard cache directory for each source:
+ *   - HF / HF Mirror: `~/.cache/huggingface/{repoId}`
+ *   - ModelScope: `~/.cache/modelscope/{repoId}`
  *
  * The `repoId` is sanitised component-by-component to ensure it is
  * filesystem-safe.
@@ -409,6 +370,7 @@ declare function resolveOutputDir(repoId: string, source: SourceKind, output?: s
  */
 declare function createCompatLinks(outputDir: string, repo: ResolvedRepo, opts?: {
     noSymlinks?: boolean;
+    linkTarget?: 'hf' | 'modelscope' | 'all';
 }): Promise<void>;
 
 /**
@@ -519,4 +481,4 @@ interface FilterOptions {
  */
 declare function buildFilter(opts: FilterOptions): (file: RemoteFile) => boolean;
 
-export { type ChunkState, type DownloadPlanItem, type MirrorConfig, type ProbeOptions, type ProbeResult, type PullOptions, type RemoteFile, RepoType, type ResolvedRepo, type ResumeState, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, chooseBest, createCompatLinks, executePlan, formatBytes, formatDuration, getAdapter, loadConfig, mergeConfig, probeAll, probeSource, resolveOutputDir, resolveToken, truncatePath };
+export { type DownloadPlanItem, type MirrorConfig, type ProbeOptions, type ProbeResult, type PullOptions, type RemoteFile, RepoType, type ResolvedRepo, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, chooseBest, createCompatLinks, executePlan, formatBytes, formatDuration, getAdapter, loadConfig, mergeConfig, probeAll, probeSource, resolveOutputDir, resolveToken, truncatePath };

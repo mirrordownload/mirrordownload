@@ -1,11 +1,12 @@
 /**
- * MCP server entry point for mirror-downloader.
+ * MCP server bootstrap for mirror-downloader.
  *
  * Creates the MCP server, registers all tools and resources from the
  * companion modules, and connects to the stdio transport.
  *
- * This file is built as a separate entry point by tsup (`dist/mcp.js`)
- * and is invoked via `npm run mcp` or `node dist/mcp.js`.
+ * `startMcpServer` is exported so both the standalone entry (`src/mcp/index.ts`,
+ * built as `dist/mcp.js` and invoked via `npm run mcp`) and the CLI `mcp`
+ * sub-command can launch the server without side effects on import.
  */
 
 import { readFileSync } from 'node:fs';
@@ -54,10 +55,10 @@ function logError(msg: string, err?: unknown): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Main entry point. Creates the MCP server, registers every tool and
- * resource, then connects to the stdio transport and listens for errors.
+ * Start the MCP server: register every tool and resource, then connect to the
+ * stdio transport. Resolves once connected; the process stays alive on stdio.
  */
-async function main(): Promise<void> {
+export async function startMcpServer(): Promise<void> {
   log(`Starting MCP server v${VERSION}`);
 
   // --- Create server -------------------------------------------------------
@@ -106,12 +107,3 @@ async function main(): Promise<void> {
 
   log('MCP server ready -- listening on stdio');
 }
-
-// ---------------------------------------------------------------------------
-// Start
-// ---------------------------------------------------------------------------
-
-main().catch((err) => {
-  logError('Fatal startup error', err);
-  process.exit(1);
-});

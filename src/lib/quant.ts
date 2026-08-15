@@ -5,8 +5,6 @@
  * providing a直观 way to select which quantized variant to download.
  */
 
-import type { RemoteFile } from './types.js';
-
 // ---------------------------------------------------------------------------
 // Quantization presets
 // ---------------------------------------------------------------------------
@@ -67,15 +65,15 @@ export const QUANT_PRESETS: Record<string, QuantPreset> = {
   'ud_q8_k_xl':  { name: 'UD-Q8_K_XL',  patterns: ['ud-q8_k_xl'],  description: 'Ultra-Dense Q8_K XL' },
 
   // ── Precision family ──
-  'fp16':    { name: 'FP16',    patterns: ['fp16', '-16'],   description: 'Half precision (16-bit float)' },
-  'fp32':    { name: 'FP32',    patterns: ['fp32', '-32'],   description: 'Full precision (32-bit float)' },
+  'fp16':    { name: 'FP16',    patterns: ['fp16'],          description: 'Half precision (16-bit float)' },
+  'fp32':    { name: 'FP32',    patterns: ['fp32'],          description: 'Full precision (32-bit float)' },
   'bf16':    { name: 'BF16',    patterns: ['bf16'],          description: 'Brain float 16' },
 
   // ── Quantization method family ──
   'awq':     { name: 'AWQ',     patterns: ['awq'],           description: 'Activation-aware Weight Quantization' },
   'gptq':    { name: 'GPTQ',    patterns: ['gptq'],          description: 'GPTQ quantization' },
   'exl2':    { name: 'EXL2',    patterns: ['exl2'],          description: 'ExLlamaV2 quantization' },
-  'bnb':     { name: 'BnB',     patterns: ['bitsandbytes', 'bnb', 'int4', 'int8'], description: 'BitsAndBytes quantization' },
+  'bnb':     { name: 'BnB',     patterns: ['bitsandbytes', 'bnb'], description: 'BitsAndBytes quantization' },
 
   // ── Format family ──
   'gguf':    { name: 'GGUF',    patterns: ['gguf'],          description: 'GGUF format (llama.cpp compatible)' },
@@ -99,39 +97,6 @@ export function matchQuant(filename: string, quant: string): boolean {
 
   const lower = filename.toLowerCase();
   return preset.patterns.some((p) => lower.includes(p));
-}
-
-/**
- * Build a filter predicate for a given quantization preset.
- *
- * If quant is specified, only files matching the quant pattern pass.
- * Additional include/exclude patterns are still applied.
- *
- * @param quant   - Quantization preset key, or undefined for no quant filter.
- * @param include - Optional extra include glob patterns.
- * @param exclude - Optional extra exclude glob patterns.
- * @returns       - A predicate function.
- */
-export function buildQuantFilter(
-  quant: string | undefined,
-  include?: string[],
-  exclude?: string[],
-): (file: RemoteFile) => boolean {
-  if (!quant) {
-    // No quant filter, delegate to normal filtering
-    return () => true;
-  }
-
-  const preset = QUANT_PRESETS[quant.toLowerCase()];
-  if (!preset) {
-    // Unknown quant, pass through
-    return () => true;
-  }
-
-  return (file: RemoteFile): boolean => {
-    const filename = file.path.split('/').pop() ?? file.path;
-    return matchQuant(filename, quant);
-  };
 }
 
 /**

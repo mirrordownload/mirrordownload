@@ -69,28 +69,8 @@ export interface ResolvedRepo {
 }
 
 // ---------------------------------------------------------------------------
-// Download plan & resume state
+// Download plan
 // ---------------------------------------------------------------------------
-
-/** State of a single chunk within a resumable download. */
-export interface ChunkState {
-  /** Zero-based chunk index. */
-  index: number;
-  /** Inclusive start byte offset. */
-  start: number;
-  /** Exclusive end byte offset. */
-  end: number;
-  /** Whether this chunk has been fully downloaded. */
-  completed: boolean;
-}
-
-/** Tracks resume progress for a partially downloaded file. */
-export interface ResumeState {
-  /** Per-chunk completion state. */
-  chunks: ChunkState[];
-  /** Total expected size of the file in bytes. */
-  totalBytes: number;
-}
 
 /** A single item in the download plan. */
 export interface DownloadPlanItem {
@@ -98,12 +78,6 @@ export interface DownloadPlanItem {
   file: RemoteFile;
   /** Final destination path on disk. */
   targetPath: string;
-  /** Temporary path for the in-progress download. */
-  partPath: string;
-  /** Path to the JSON resume-state file. */
-  statePath: string;
-  /** Existing resume state, or null if starting fresh. */
-  resume: ResumeState | null;
 }
 
 // ---------------------------------------------------------------------------

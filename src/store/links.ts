@@ -95,7 +95,10 @@ export async function createOneLink(
     // ENOENT — nothing to remove.
   }
 
-  await fs.symlink(target, linkPath, 'junction');
+  // Targets are files, so use a 'file' symlink. 'junction' only works for
+  // directories and throws EPERM/EINVAL on Windows when given a file target.
+  // (On POSIX the type argument is ignored.)
+  await fs.symlink(target, linkPath, 'file');
 }
 
 // ---------------------------------------------------------------------------

@@ -185,12 +185,12 @@ async function handlePull(args: Record<string, unknown>): Promise<McpToolResult>
     // Resolve output directory
     const outputDir =
       (args.output as string | undefined) ??
-      resolveOutputDir(repo.id, repo.repoType);
+      resolveOutputDir(repo.id, repo.source);
 
     // Build and execute plan
-    const plan = buildPlan(repo, filteredFiles, outputDir);
+    const plan = await buildPlan(repo, outputDir, filter);
     const threads = (args.threads as number | undefined) ?? config.threads;
-    const result = await executePlan(plan, { threads });
+    const result = await executePlan(plan, adapter, repo, { threads });
 
     // Build human-readable summary
     const totalSize = filteredFiles.reduce((sum, f) => sum + (f.size ?? 0), 0);
@@ -203,11 +203,8 @@ async function handlePull(args: Record<string, unknown>): Promise<McpToolResult>
       `  Output      : ${outputDir}`,
     ];
 
-    if (result.errors.length > 0) {
-      lines.push(`  Errors      : ${result.errors.length}`);
-      for (const err of result.errors) {
-        lines.push(`    - ${err}`);
-      }
+    if (result.failed > 0) {
+      lines.push(`  Failed      : ${result.failed}`);
     }
 
     return {

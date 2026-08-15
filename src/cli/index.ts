@@ -61,6 +61,16 @@ program.addCommand(probeCommand());
 program.addCommand(pullCommand());
 program.addCommand(findCommand());
 
+// Sub-command: runs the MCP stdio server so the documented
+// `npx mirror-downloader mcp` / `mirrordl mcp` invocation works.
+program
+  .command('mcp')
+  .description('Run the MCP stdio server (for MCP clients)')
+  .action(async () => {
+    const { startMcpServer } = await import('../mcp/server.js');
+    await startMcpServer();
+  });
+
 // Default action: show help when no sub-command is given.
 program.action(() => {
   program.help();

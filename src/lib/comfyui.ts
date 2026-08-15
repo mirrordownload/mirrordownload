@@ -111,18 +111,18 @@ const FILENAME_RULES: Rule[] = [
     test: (n) => /embed|ti_|textual.?inversion/i.test(n),
   },
 
-  // --- Upscale models -----------------------------------------------------
-  {
-    label: 'upscale, esrgan, realesrgan, 4x, 2x',
-    subdir: 'upscale_models',
-    test: (n) => /upscale|esrgan|realesrgan|4[xuup]|2[xuup]/i.test(n),
-  },
-
   // --- Latent upscale (must be checked before generic "upscale") -----------
   {
     label: 'latent upscale',
     subdir: 'latent_upscale_models',
     test: (n) => /latent.*upscale|upscale.*latent/i.test(n),
+  },
+
+  // --- Upscale models -----------------------------------------------------
+  {
+    label: 'upscale, esrgan, realesrgan, 4x, 2x',
+    subdir: 'upscale_models',
+    test: (n) => /upscale|esrgan|realesrgan|4[xuup]|2[xuup]/i.test(n),
   },
 
   // --- Hypernetworks ------------------------------------------------------

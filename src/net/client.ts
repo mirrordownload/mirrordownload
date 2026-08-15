@@ -1,4 +1,4 @@
-import { Pool, Client, ProxyAgent } from 'undici';
+import { Pool, ProxyAgent } from 'undici';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RETRIES = 3;
@@ -6,6 +6,9 @@ const BACKOFF_BASE_MS = 500;
 
 /** Global proxy URL. */
 let globalProxyUrl: string | undefined;
+
+/** Cached ProxyAgent for the active proxy URL — reused across requests. */
+let proxyAgent: ProxyAgent | undefined;
 
 /** Connection pools per origin. */
 const pools = new Map<string, Pool>();
@@ -17,10 +20,19 @@ export function setProxy(proxyUrl: string | undefined): void {
     pool.close();
   }
   pools.clear();
+  closeProxyAgent();
 }
 
 export function getProxy(): string | undefined {
   return globalProxyUrl;
+}
+
+/** Close the cached ProxyAgent, if any. */
+function closeProxyAgent(): void {
+  if (proxyAgent) {
+    proxyAgent.close();
+    proxyAgent = undefined;
+  }
 }
 
 /**
@@ -29,11 +41,15 @@ export function getProxy(): string | undefined {
  */
 function getPool(url: string): Pool | ProxyAgent {
   if (globalProxyUrl) {
-    return new ProxyAgent({
-      uri: globalProxyUrl,
-      connect: { timeout: 10_000 },
-      requestTls: { servername: new URL(url).hostname },
-    });
+    // Reuse a single ProxyAgent per proxy URL instead of constructing a new
+    // one per request (each new agent leaked unclosed keep-alive sockets).
+    if (!proxyAgent) {
+      proxyAgent = new ProxyAgent({
+        uri: globalProxyUrl,
+        connect: { timeout: 10_000 },
+      });
+    }
+    return proxyAgent;
   }
 
   const origin = new URL(url).origin;
@@ -86,8 +102,9 @@ export async function mirrorFetch(
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
 
+    const onAbort = (): void => controller.abort();
     if (opts?.signal) {
-      opts.signal.addEventListener('abort', () => controller.abort(), { once: true });
+      opts.signal.addEventListener('abort', onAbort, { once: true });
     }
 
     try {
@@ -99,8 +116,6 @@ export async function mirrorFetch(
         signal: controller.signal,
         dispatcher: dispatcher as any,
       });
-
-      clearTimeout(timeoutId);
 
       if (response.ok || !isRetryable(response.status)) {
         return response;
@@ -115,7 +130,6 @@ export async function mirrorFetch(
 
       return response;
     } catch (err: unknown) {
-      clearTimeout(timeoutId);
       lastError = err;
 
       if (err instanceof DOMException && err.name === 'AbortError' && opts?.signal?.aborted) {
@@ -126,6 +140,10 @@ export async function mirrorFetch(
         await sleep(backoffDelay(attempt));
         continue;
       }
+    } finally {
+      // Always remove the listener so retries don't accumulate one per attempt.
+      clearTimeout(timeoutId);
+      opts?.signal?.removeEventListener('abort', onAbort);
     }
   }
 
@@ -162,51 +180,12 @@ export async function headRequest(
 }
 
 /**
- * Streaming download with progress. Uses 256KB internal buffer for throughput.
- */
-export async function* streamDownload(
-  url: string,
-  opts: {
-    signal?: AbortSignal;
-    headers?: Record<string, string>;
-    onProgress?: (bytes: number) => void;
-  },
-): AsyncGenerator<Uint8Array> {
-  const res = await mirrorFetch(url, {
-    headers: opts.headers,
-    signal: opts.signal,
-  });
-
-  if (!res.ok) {
-    throw new Error(`Download failed: ${res.status} ${res.statusText} for ${url}`);
-  }
-
-  if (!res.body) {
-    throw new Error(`Response body is null for ${url}`);
-  }
-
-  const reader = res.body.getReader();
-  let totalBytes = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value.length;
-      opts.onProgress?.(totalBytes);
-      yield value;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-/**
- * Clean up all connection pools. Call on process exit.
+ * Clean up all connection pools and the cached proxy agent. Call on process exit.
  */
 export function closePool(): void {
   for (const pool of pools.values()) {
     pool.close();
   }
   pools.clear();
+  closeProxyAgent();
 }

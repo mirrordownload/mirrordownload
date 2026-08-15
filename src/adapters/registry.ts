@@ -66,8 +66,8 @@ export function getAdapter(
  *    namespace pattern (e.g. `"AI-ModelScope/..."`), return
  *    {@link SourceKind.ModelScope}.
  * 2. If the id contains `hf-mirror`, return {@link SourceKind.HfMirror}.
- * 3. For the standard `"org/repo"` pattern (two slash-separated segments
- *    with no dots in the org part), default to {@link SourceKind.Hf}.
+ * 3. For any other id, default to {@link SourceKind.HfMirror} — the mirror
+ *    is generally the fastest reachable source for most regions.
  *
  * This is a best-effort guess; the user can always override with an
  * explicit `--source` flag.
