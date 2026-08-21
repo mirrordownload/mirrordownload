@@ -11,19 +11,30 @@ import { dirname } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import type { DownloadPlanItem } from '../lib/types.js';
-import { mirrorFetch } from '../net/client.js';
+import { getProxy, mirrorFetch, proxyFetch } from '../net/client.js';
+import {
+  LowSpeedMonitor,
+  normalizeDownloadThreads,
+} from './progress.js';
+import type { DownloadProgressInfo } from './progress.js';
 
-export interface DownloadProgressInfo {
-  downloadedBytes: number;
-  speed: number; // bytes per second
-  averageSpeed: number; // bytes per second since start
-}
+export type { DownloadProgressInfo } from './progress.js';
+
+const DEFAULT_LOW_SPEED_THRESHOLD = 100 * 1024;
+const DEFAULT_LOW_SPEED_DURATION_MS = 60_000;
+
+export const DEFAULT_RESUME_STORE_DIR = '.transferx-downloads';
 
 export interface DownloadFileOptions {
   signal?: AbortSignal;
   headers?: Record<string, string>;
   onProgress?: (info: DownloadProgressInfo) => void;
   concurrency?: number;
+  lowSpeedThresholdBytesPerSecond?: number;
+  lowSpeedDurationMs?: number;
+  maxAutoRecoveries?: number;
+  now?: () => number;
+  storeDir?: string;
 }
 
 /** Replicate the internal deriveSessionId from @transferx/downloader. */
@@ -54,14 +65,6 @@ async function resolveUrl(
 /**
  * Migrate an existing download session so the engine can resume with a new
  * signed URL.
- *
- * The engine derives session IDs via `sha256(url + "\0" + outputPath)`.
- * When the upstream provides a fresh signed CDN URL on each restart, the ID
- * changes and the engine treats it as a new download — losing all progress.
- *
- * This function scans the ResumeStore for any session targeting the same
- * `outputPath`, then re-saves it under the new URL's session ID. The engine
- * then finds the old chunks and resumes from where it left off.
  */
 async function migrateSessionForNewUrl(
   storeDir: string,
@@ -71,21 +74,21 @@ async function migrateSessionForNewUrl(
   const newId = deriveSessionId(newUrl, outputPath);
   const store = new ResumeStore(storeDir);
 
-  // Already have a session for this exact URL — nothing to migrate.
   const existing = await store.load(newId);
   if (existing) return;
 
-  // Scan all sessions to find one targeting the same output file.
   const all = await store.listAll();
   const match = all.find(
     (s) =>
       s.outputPath === outputPath &&
-      (s.status === 'running' || s.status === 'paused' || s.status === 'cancelled'),
+      (s.status === 'running' ||
+        s.status === 'paused' ||
+        s.status === 'cancelled' ||
+        s.status === 'failed'),
   );
 
   if (!match) return;
 
-  // Migrate: update URL and save under the new session ID.
   const migrated = {
     ...match,
     id: newId,
@@ -94,49 +97,25 @@ async function migrateSessionForNewUrl(
     updatedAt: Date.now(),
   };
   await store.save(migrated);
-
-  // Remove the old session file so the engine doesn't get confused.
   await store.delete(match.id);
 }
 
-/**
- * Download a single file using @transferx/downloader.
- *
- * Creates a fresh engine per file to ensure correct concurrency and headers.
- * The library handles parallel range downloads, byte-level resume, retry,
- * adaptive concurrency, and graceful fallback for non-range servers.
- */
-export async function downloadFile(
-  item: DownloadPlanItem,
-  url: string,
-  opts: DownloadFileOptions,
-): Promise<void> {
-  const { targetPath, file } = item;
+function createEngine(opts: DownloadFileOptions): DownloadEngine {
+  const initialConcurrency = Math.min(
+    normalizeDownloadThreads(opts.concurrency, 16),
+    64,
+  );
 
-  // Ensure parent directories exist.
-  await mkdir(dirname(targetPath), { recursive: true });
-
-  // Resolve redirects first — the library's range requests won't follow 302.
-  const finalUrl = await resolveUrl(url, {
-    headers: opts.headers,
-    signal: opts.signal,
-  });
-
-  // Migrate any existing session from a previous signed URL so the engine
-  // can resume with the fresh URL. This fixes the core resume problem:
-  // signed CDN URLs change on every restart, producing a different session ID.
-  await migrateSessionForNewUrl('.transferx-downloads', finalUrl, targetPath);
-
-  // Create a fresh engine per file for correct concurrency and headers.
-  const engine = new DownloadEngine({
+  return new DownloadEngine({
+    storeDir: opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
     config: {
       concurrency: {
-        initial: opts.concurrency ?? 32,
-        min: 8,
-        max: 64,
+        initial: initialConcurrency,
+        min: Math.min(initialConcurrency, 8),
+        max: Math.max(64, initialConcurrency),
         adaptive: true,
       },
-      chunkSize: 32 * 1024 * 1024, // 32 MiB chunks for large files
+      chunkSize: 32 * 1024 * 1024,
       progressIntervalMs: 200,
       timeoutMs: 120_000,
       retry: {
@@ -146,72 +125,156 @@ export async function downloadFile(
         jitterMs: 500,
       },
       headers: opts.headers,
+      fetch: getProxy() ? proxyFetch : undefined,
     },
   });
+}
 
-  const task = engine.createTask(finalUrl, targetPath);
-  const dl = new DownloadTask(task);
+/**
+ * Download a single file using @transferx/downloader.
+ *
+ * A sustained low-throughput window cancels the current task so TransferX
+ * persists its session, then creates a new task that resumes from that
+ * session. A DownloadTask is never started twice.
+ */
+export async function downloadFile(
+  item: DownloadPlanItem,
+  url: string,
+  opts: DownloadFileOptions,
+): Promise<void> {
+  const { targetPath, file } = item;
+  const clock = opts.now ?? (() => performance.now());
+  const maxAutoRecoveries = Math.max(0, Math.floor(opts.maxAutoRecoveries ?? 1));
 
-  // Track download speed
-  let lastBytes = 0;
-  let lastTime = Date.now();
-  let totalStartTime = Date.now();
-  let hasBaseline = false;
-  let currentSpeed = 0;
-  let averageSpeed = 0;
+  await mkdir(dirname(targetPath), { recursive: true });
 
-  // Forward progress to the caller with speed info.
-  dl.on('progress', (p: DownloadProgress) => {
-    const now = Date.now();
+  const finalUrl = await resolveUrl(url, {
+    headers: opts.headers,
+    signal: opts.signal,
+  });
+  await migrateSessionForNewUrl(
+    opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
+    finalUrl,
+    targetPath,
+  );
 
-    // First event establishes the baseline only. This matters for resumed
-    // downloads, where downloadedBytes already includes pre-existing bytes —
-    // counting them as fresh would spike the reported speed.
-    if (!hasBaseline) {
-      lastBytes = p.downloadedBytes;
-      lastTime = now;
-      hasBaseline = true;
-      return;
-    }
+  let recoveries = 0;
 
-    const elapsed = (now - lastTime) / 1000; // seconds
-    if (elapsed >= 0.5) { // Update speed every 0.5 seconds
-      const bytesDiff = p.downloadedBytes - lastBytes;
-      currentSpeed = bytesDiff / elapsed;
-      const totalElapsed = (now - totalStartTime) / 1000;
-      averageSpeed = p.downloadedBytes / totalElapsed;
-      lastBytes = p.downloadedBytes;
-      lastTime = now;
+  while (true) {
+    const engine = createEngine(opts);
+    const task = engine.createTask(finalUrl, targetPath);
+    const dl = new DownloadTask(task);
+    const lowSpeedMonitor = new LowSpeedMonitor({
+      thresholdBytesPerSecond:
+        opts.lowSpeedThresholdBytesPerSecond ?? DEFAULT_LOW_SPEED_THRESHOLD,
+      durationMs: opts.lowSpeedDurationMs ?? DEFAULT_LOW_SPEED_DURATION_MS,
+    });
+
+    let lastBytes: number | undefined;
+    let lastTime: number | undefined;
+    let downloadStartTime: number | undefined;
+    let baselineBytes = 0;
+    let recoveryRequested = false;
+    let recoveryPromise: Promise<void> | undefined;
+    let externalCancelPromise: Promise<void> | undefined;
+
+    const requestRecovery = (): void => {
+      if (
+        recoveryRequested ||
+        opts.signal?.aborted ||
+        recoveries >= maxAutoRecoveries
+      ) {
+        return;
+      }
+
+      recoveryRequested = true;
+      recoveries += 1;
+      console.warn(
+        `  CDN slow (${Math.round(opts.lowSpeedThresholdBytesPerSecond ?? DEFAULT_LOW_SPEED_THRESHOLD)} B/s); reconnecting with resume...`,
+      );
+      recoveryPromise = dl.cancel();
+      void recoveryPromise.catch(() => undefined);
+    };
+
+    const onProgress = (p: DownloadProgress): void => {
+      const now = clock();
+      let speed = 0;
+
+      if (lastBytes === undefined || lastTime === undefined) {
+        baselineBytes = p.downloadedBytes;
+        lastBytes = p.downloadedBytes;
+        lastTime = now;
+        downloadStartTime = now;
+      } else {
+        const elapsed = (now - lastTime) / 1000;
+        if (elapsed > 0) {
+          speed = Math.max(0, (p.downloadedBytes - lastBytes) / elapsed);
+        }
+        lastBytes = p.downloadedBytes;
+        lastTime = now;
+      }
+
+      const elapsedSinceStart = downloadStartTime === undefined
+        ? 0
+        : Math.max(0, (now - downloadStartTime) / 1000);
+      const averageSpeed = elapsedSinceStart > 0
+        ? Math.max(0, (p.downloadedBytes - baselineBytes) / elapsedSinceStart)
+        : 0;
 
       opts.onProgress?.({
+        filePath: item.file.path,
         downloadedBytes: p.downloadedBytes,
-        speed: currentSpeed,
-        averageSpeed: averageSpeed,
+        speed,
+        averageSpeed,
       });
+
+      if (
+        maxAutoRecoveries > recoveries &&
+        lowSpeedMonitor.update(speed, now)
+      ) {
+        requestRecovery();
+      }
+    };
+
+    const onLog = ({ level, message }: { level: string; message: string }): void => {
+      if (level === 'error') {
+        console.error(`  [transferx] ${message}`);
+      }
+    };
+
+    const onAbort = (): void => {
+      externalCancelPromise ??= dl.cancel();
+      void externalCancelPromise.catch(() => undefined);
+    };
+
+    dl.on('progress', onProgress);
+    dl.on('log', onLog);
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      const session: DownloadSession = await dl.start();
+
+      if (file.size !== undefined && session.downloadedBytes !== file.size) {
+        throw new Error(
+          `Size mismatch for ${file.path}: expected ${file.size}, got ${session.downloadedBytes}`,
+        );
+      }
+
+      return;
+    } catch (err: unknown) {
+      if (recoveryRequested) {
+        await recoveryPromise;
+        continue;
+      }
+
+      if (opts.signal?.aborted) {
+        await externalCancelPromise;
+      }
+      throw err;
+    } finally {
+      dl.off('progress', onProgress);
+      dl.off('log', onLog);
+      opts.signal?.removeEventListener('abort', onAbort);
     }
-  });
-
-  // Surface errors from the library.
-  dl.on('log', ({ level, message }) => {
-    if (level === 'error') {
-      console.error(`  [transferx] ${message}`);
-    }
-  });
-
-  // Wire up abort signal.
-  if (opts.signal) {
-    opts.signal.addEventListener('abort', () => {
-      dl.cancel();
-    }, { once: true });
-  }
-
-  // Start the download (blocks until complete or failed).
-  const session: DownloadSession = await dl.start();
-
-  // Verify final file size if expected metadata is available.
-  if (file.size !== undefined && session.downloadedBytes !== file.size) {
-    throw new Error(
-      `Size mismatch for ${file.path}: expected ${file.size}, got ${session.downloadedBytes}`,
-    );
   }
 }

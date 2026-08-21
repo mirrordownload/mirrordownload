@@ -27,6 +27,26 @@ export function getProxy(): string | undefined {
   return globalProxyUrl;
 }
 
+/**
+ * Fetch wrapper used by the range downloader when a CLI proxy is configured.
+ * TransferX accepts an injected fetch function, so metadata and file requests
+ * share the same proxy path instead of using separate dispatchers.
+ */
+export function proxyFetch(
+  input: string | URL | { url: string },
+  init?: RequestInit,
+): Promise<Response> {
+  const url = typeof input === 'string'
+    ? input
+    : input instanceof URL
+      ? input.toString()
+      : input.url;
+  return (fetch as any)(input, {
+    ...init,
+    dispatcher: getPool(url) as any,
+  });
+}
+
 /** Close the cached ProxyAgent, if any. */
 function closeProxyAgent(): void {
   if (proxyAgent) {

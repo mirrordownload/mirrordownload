@@ -6,7 +6,7 @@ import os2, { homedir } from 'os';
 import chalk from 'chalk';
 import fs2, { stat, mkdir } from 'fs/promises';
 import toml from 'toml';
-import { DownloadEngine, DownloadTask, ResumeStore } from '@transferx/downloader';
+import { DownloadTask, ResumeStore, DownloadEngine } from '@transferx/downloader';
 import { createHash } from 'crypto';
 import { z } from 'zod';
 import { fileURLToPath } from 'url';
@@ -42,6 +42,16 @@ function setProxy(proxyUrl) {
   }
   pools.clear();
   closeProxyAgent();
+}
+function getProxy() {
+  return globalProxyUrl;
+}
+function proxyFetch(input, init) {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  return fetch(input, {
+    ...init,
+    dispatcher: getPool(url)
+  });
 }
 function closeProxyAgent() {
   if (proxyAgent) {
@@ -2396,6 +2406,96 @@ var init_filter = __esm({
   }
 });
 
+// src/transfer/progress.ts
+function formatDownloadPlanSummary(fileCount, totalBytes, outputDir) {
+  return `Download: ${fileCount} files | ${formatBytes(totalBytes)} | ${outputDir}`;
+}
+function normalizeDownloadThreads(raw, fallback = 5) {
+  const safeFallback = Number.isFinite(fallback) && fallback >= 1 ? Math.floor(fallback) : 5;
+  if (raw === void 0 || !Number.isFinite(raw) || raw < 1) {
+    return safeFallback;
+  }
+  return Math.floor(raw);
+}
+var DownloadProgressAggregator, LowSpeedMonitor;
+var init_progress = __esm({
+  "src/transfer/progress.ts"() {
+    init_format();
+    DownloadProgressAggregator = class {
+      constructor(totalBytes, startTime = performance.now()) {
+        this.totalBytes = totalBytes;
+        this.startTime = startTime;
+      }
+      totalBytes;
+      startTime;
+      files = /* @__PURE__ */ new Map();
+      completedFiles = /* @__PURE__ */ new Set();
+      completedBytes = 0;
+      update(fileId, sample, now = performance.now()) {
+        this.files.set(fileId, {
+          downloadedBytes: Math.max(0, sample.downloadedBytes),
+          speed: Math.max(0, Number.isFinite(sample.speed) ? sample.speed : 0)
+        });
+        return this.snapshot(now);
+      }
+      complete(fileId, fileBytes, status) {
+        this.files.delete(fileId);
+        if ((status === "downloaded" || status === "skipped") && !this.completedFiles.has(fileId)) {
+          this.completedFiles.add(fileId);
+          this.completedBytes += Math.max(0, fileBytes);
+        }
+        return this.snapshot();
+      }
+      snapshot(now = performance.now()) {
+        let activeBytes = 0;
+        let speed = 0;
+        for (const file of this.files.values()) {
+          activeBytes += file.downloadedBytes;
+          speed += file.speed;
+        }
+        const downloadedBytes = this.completedBytes + activeBytes;
+        const elapsedSeconds = Math.max(0, (now - this.startTime) / 1e3);
+        const averageSpeed = elapsedSeconds > 0 ? downloadedBytes / elapsedSeconds : 0;
+        const percent = this.totalBytes > 0 ? Math.round(downloadedBytes / this.totalBytes * 1e3) / 10 : null;
+        const etaSeconds = averageSpeed > 0 && this.totalBytes > downloadedBytes ? Math.ceil((this.totalBytes - downloadedBytes) / averageSpeed) : null;
+        return {
+          downloadedBytes,
+          speed,
+          averageSpeed,
+          percent,
+          etaSeconds
+        };
+      }
+    };
+    LowSpeedMonitor = class {
+      belowSince;
+      triggered = false;
+      thresholdBytesPerSecond;
+      durationMs;
+      constructor(opts = {}) {
+        this.thresholdBytesPerSecond = opts.thresholdBytesPerSecond ?? 100 * 1024;
+        this.durationMs = opts.durationMs ?? 6e4;
+      }
+      update(speedBytesPerSecond, now = performance.now()) {
+        if (this.triggered) return false;
+        const isLow = !Number.isFinite(speedBytesPerSecond) || speedBytesPerSecond <= this.thresholdBytesPerSecond;
+        if (!isLow) {
+          this.belowSince = void 0;
+          return false;
+        }
+        this.belowSince ??= now;
+        if (now - this.belowSince < this.durationMs) return false;
+        this.triggered = true;
+        return true;
+      }
+      reset() {
+        this.belowSince = void 0;
+        this.triggered = false;
+      }
+    };
+  }
+});
+
 // src/adapters/huggingface.ts
 function encodeFilePath(filePath) {
   return filePath.split("/").map((segment) => encodeURIComponent(segment)).join("/");
@@ -2767,7 +2867,7 @@ async function migrateSessionForNewUrl(storeDir, newUrl, outputPath) {
   if (existing) return;
   const all = await store.listAll();
   const match2 = all.find(
-    (s) => s.outputPath === outputPath && (s.status === "running" || s.status === "paused" || s.status === "cancelled")
+    (s) => s.outputPath === outputPath && (s.status === "running" || s.status === "paused" || s.status === "cancelled" || s.status === "failed")
   );
   if (!match2) return;
   const migrated = {
@@ -2780,24 +2880,21 @@ async function migrateSessionForNewUrl(storeDir, newUrl, outputPath) {
   await store.save(migrated);
   await store.delete(match2.id);
 }
-async function downloadFile(item, url, opts) {
-  const { targetPath, file } = item;
-  await mkdir(dirname(targetPath), { recursive: true });
-  const finalUrl = await resolveUrl(url, {
-    headers: opts.headers,
-    signal: opts.signal
-  });
-  await migrateSessionForNewUrl(".transferx-downloads", finalUrl, targetPath);
-  const engine = new DownloadEngine({
+function createEngine(opts) {
+  const initialConcurrency = Math.min(
+    normalizeDownloadThreads(opts.concurrency, 16),
+    64
+  );
+  return new DownloadEngine({
+    storeDir: opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
     config: {
       concurrency: {
-        initial: opts.concurrency ?? 32,
-        min: 8,
-        max: 64,
+        initial: initialConcurrency,
+        min: Math.min(initialConcurrency, 8),
+        max: Math.max(64, initialConcurrency),
         adaptive: true
       },
       chunkSize: 32 * 1024 * 1024,
-      // 32 MiB chunks for large files
       progressIntervalMs: 200,
       timeoutMs: 12e4,
       retry: {
@@ -2806,60 +2903,125 @@ async function downloadFile(item, url, opts) {
         maxDelayMs: 3e4,
         jitterMs: 500
       },
-      headers: opts.headers
+      headers: opts.headers,
+      fetch: getProxy() ? proxyFetch : void 0
     }
   });
-  const task = engine.createTask(finalUrl, targetPath);
-  const dl = new DownloadTask(task);
-  let lastBytes = 0;
-  let lastTime = Date.now();
-  let totalStartTime = Date.now();
-  let hasBaseline = false;
-  let currentSpeed = 0;
-  let averageSpeed = 0;
-  dl.on("progress", (p) => {
-    const now = Date.now();
-    if (!hasBaseline) {
-      lastBytes = p.downloadedBytes;
-      lastTime = now;
-      hasBaseline = true;
-      return;
-    }
-    const elapsed = (now - lastTime) / 1e3;
-    if (elapsed >= 0.5) {
-      const bytesDiff = p.downloadedBytes - lastBytes;
-      currentSpeed = bytesDiff / elapsed;
-      const totalElapsed = (now - totalStartTime) / 1e3;
-      averageSpeed = p.downloadedBytes / totalElapsed;
-      lastBytes = p.downloadedBytes;
-      lastTime = now;
+}
+async function downloadFile(item, url, opts) {
+  const { targetPath, file } = item;
+  const clock = opts.now ?? (() => performance.now());
+  const maxAutoRecoveries = Math.max(0, Math.floor(opts.maxAutoRecoveries ?? 1));
+  await mkdir(dirname(targetPath), { recursive: true });
+  const finalUrl = await resolveUrl(url, {
+    headers: opts.headers,
+    signal: opts.signal
+  });
+  await migrateSessionForNewUrl(
+    opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
+    finalUrl,
+    targetPath
+  );
+  let recoveries = 0;
+  while (true) {
+    const engine = createEngine(opts);
+    const task = engine.createTask(finalUrl, targetPath);
+    const dl = new DownloadTask(task);
+    const lowSpeedMonitor = new LowSpeedMonitor({
+      thresholdBytesPerSecond: opts.lowSpeedThresholdBytesPerSecond ?? DEFAULT_LOW_SPEED_THRESHOLD,
+      durationMs: opts.lowSpeedDurationMs ?? DEFAULT_LOW_SPEED_DURATION_MS
+    });
+    let lastBytes;
+    let lastTime;
+    let downloadStartTime;
+    let baselineBytes = 0;
+    let recoveryRequested = false;
+    let recoveryPromise;
+    let externalCancelPromise;
+    const requestRecovery = () => {
+      if (recoveryRequested || opts.signal?.aborted || recoveries >= maxAutoRecoveries) {
+        return;
+      }
+      recoveryRequested = true;
+      recoveries += 1;
+      console.warn(
+        `  CDN slow (${Math.round(opts.lowSpeedThresholdBytesPerSecond ?? DEFAULT_LOW_SPEED_THRESHOLD)} B/s); reconnecting with resume...`
+      );
+      recoveryPromise = dl.cancel();
+      void recoveryPromise.catch(() => void 0);
+    };
+    const onProgress = (p) => {
+      const now = clock();
+      let speed = 0;
+      if (lastBytes === void 0 || lastTime === void 0) {
+        baselineBytes = p.downloadedBytes;
+        lastBytes = p.downloadedBytes;
+        lastTime = now;
+        downloadStartTime = now;
+      } else {
+        const elapsed = (now - lastTime) / 1e3;
+        if (elapsed > 0) {
+          speed = Math.max(0, (p.downloadedBytes - lastBytes) / elapsed);
+        }
+        lastBytes = p.downloadedBytes;
+        lastTime = now;
+      }
+      const elapsedSinceStart = downloadStartTime === void 0 ? 0 : Math.max(0, (now - downloadStartTime) / 1e3);
+      const averageSpeed = elapsedSinceStart > 0 ? Math.max(0, (p.downloadedBytes - baselineBytes) / elapsedSinceStart) : 0;
       opts.onProgress?.({
+        filePath: item.file.path,
         downloadedBytes: p.downloadedBytes,
-        speed: currentSpeed,
+        speed,
         averageSpeed
       });
+      if (maxAutoRecoveries > recoveries && lowSpeedMonitor.update(speed, now)) {
+        requestRecovery();
+      }
+    };
+    const onLog = ({ level, message }) => {
+      if (level === "error") {
+        console.error(`  [transferx] ${message}`);
+      }
+    };
+    const onAbort = () => {
+      externalCancelPromise ??= dl.cancel();
+      void externalCancelPromise.catch(() => void 0);
+    };
+    dl.on("progress", onProgress);
+    dl.on("log", onLog);
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const session = await dl.start();
+      if (file.size !== void 0 && session.downloadedBytes !== file.size) {
+        throw new Error(
+          `Size mismatch for ${file.path}: expected ${file.size}, got ${session.downloadedBytes}`
+        );
+      }
+      return;
+    } catch (err) {
+      if (recoveryRequested) {
+        await recoveryPromise;
+        continue;
+      }
+      if (opts.signal?.aborted) {
+        await externalCancelPromise;
+      }
+      throw err;
+    } finally {
+      dl.off("progress", onProgress);
+      dl.off("log", onLog);
+      opts.signal?.removeEventListener("abort", onAbort);
     }
-  });
-  dl.on("log", ({ level, message }) => {
-    if (level === "error") {
-      console.error(`  [transferx] ${message}`);
-    }
-  });
-  if (opts.signal) {
-    opts.signal.addEventListener("abort", () => {
-      dl.cancel();
-    }, { once: true });
-  }
-  const session = await dl.start();
-  if (file.size !== void 0 && session.downloadedBytes !== file.size) {
-    throw new Error(
-      `Size mismatch for ${file.path}: expected ${file.size}, got ${session.downloadedBytes}`
-    );
   }
 }
+var DEFAULT_LOW_SPEED_THRESHOLD, DEFAULT_LOW_SPEED_DURATION_MS, DEFAULT_RESUME_STORE_DIR;
 var init_worker = __esm({
   "src/transfer/worker.ts"() {
     init_client();
+    init_progress();
+    DEFAULT_LOW_SPEED_THRESHOLD = 100 * 1024;
+    DEFAULT_LOW_SPEED_DURATION_MS = 6e4;
+    DEFAULT_RESUME_STORE_DIR = ".transferx-downloads";
   }
 });
 
@@ -2883,7 +3045,7 @@ async function executePlan(plan, adapter, repo, opts) {
   const result = { downloaded: 0, skipped: 0, failed: 0 };
   if (total === 0) return result;
   const rawThreads = opts.threads ?? 5;
-  const threads = Number.isFinite(rawThreads) && rawThreads >= 1 ? Math.floor(rawThreads) : 5;
+  const threads = normalizeDownloadThreads(rawThreads);
   const concurrency = Math.min(threads, total);
   for (let i = 0; i < total; i += concurrency) {
     if (opts.signal?.aborted) break;
@@ -2892,6 +3054,7 @@ async function executePlan(plan, adapter, repo, opts) {
       const index = i + batchIdx;
       opts.onFileStart?.(item, index, total);
       return (async () => {
+        let completionStatus = "failed";
         try {
           const url = adapter.downloadUrl(repo, item.file.path);
           let wasSkipped = false;
@@ -2899,6 +3062,7 @@ async function executePlan(plan, adapter, repo, opts) {
             const stats = await stat(item.targetPath);
             if (item.file.size !== void 0 && stats.size === item.file.size) {
               wasSkipped = true;
+              completionStatus = "skipped";
             }
           } catch {
           }
@@ -2907,17 +3071,21 @@ async function executePlan(plan, adapter, repo, opts) {
               signal: opts.signal,
               headers: opts.headers,
               onProgress: opts.onProgress,
-              concurrency: Math.min(opts.threads ?? 16, 32)
+              concurrency: threads
             });
+            completionStatus = "downloaded";
           }
           result[wasSkipped ? "skipped" : "downloaded"]++;
         } catch (err) {
-          if (opts.signal?.aborted) return;
-          result.failed++;
-          const message = err instanceof Error ? err.message : String(err);
-          console.error(`Failed to download ${item.file.path}: ${message}`);
+          const cancelled = opts.signal?.aborted === true;
+          completionStatus = cancelled ? "cancelled" : "failed";
+          if (!cancelled) {
+            result.failed++;
+            const message = err instanceof Error ? err.message : String(err);
+            console.error(`Failed to download ${item.file.path}: ${message}`);
+          }
         } finally {
-          opts.onFileComplete?.(item, index, total);
+          opts.onFileComplete?.(item, index, total, completionStatus);
         }
       })();
     });
@@ -2928,6 +3096,7 @@ async function executePlan(plan, adapter, repo, opts) {
 var init_orchestrator = __esm({
   "src/transfer/orchestrator.ts"() {
     init_worker();
+    init_progress();
   }
 });
 function resolveSource(args) {
@@ -3266,8 +3435,12 @@ init_types();
 
 // src/cli/shared.ts
 init_types();
-function addCommonOptions(cmd) {
-  return cmd.option("--token <string>", "authentication token for private repos").option("-s, --source <kind>", "upstream source (hf, hf-mirror, modelscope)").option("-t, --threads <n>", "number of concurrent download threads", parseInt).option("-o, --output <dir>", "local output directory").option("--proxy <url>", "HTTP/HTTPS proxy URL (e.g. http://127.0.0.1:7890)");
+function addCommonOptions(cmd, config = { download: true }) {
+  const withCommon = cmd.option("--token <string>", "authentication token for private repos").option("-s, --source <kind>", "upstream source (hf, hf-mirror, modelscope)").option("--proxy <url>", "HTTP/HTTPS proxy URL (e.g. http://127.0.0.1:7890)");
+  if (config.download !== false) {
+    withCommon.option("-t, --threads <n>", "number of concurrent download threads", parseInt).option("-o, --output <dir>", "local output directory");
+  }
+  return withCommon;
 }
 function parseSourceChoice(source) {
   if (!source) return void 0;
@@ -3301,7 +3474,12 @@ function formatRow(result, recommended) {
 }
 function probeCommand() {
   const cmd = addCommonOptions(
-    new Command("probe").description("Probe upstream sources for latency and availability")
+    new Command("probe").description("Probe upstream sources for latency and availability").option(
+      "--timeout <ms>",
+      "timeout in milliseconds for each probe request (default 5000)",
+      parseInt
+    ),
+    { download: false }
   );
   cmd.action(async (opts) => {
     if (opts.proxy) {
@@ -3337,6 +3515,7 @@ function probeCommand() {
 init_config();
 init_filter();
 init_format();
+init_progress();
 init_registry();
 init_auth();
 init_probe();
@@ -3662,57 +3841,37 @@ async function createCompatLinks(outputDir, repo, opts) {
 init_types();
 function displayPlan(plan, outputDir) {
   const totalBytes = plan.reduce((sum, item) => sum + (item.file.size ?? 0), 0);
-  console.log(chalk.bold("\n  Download Plan"));
-  console.log(`  ${"\u2500".repeat(60)}`);
-  console.log(`  Output:   ${chalk.cyan(outputDir)}`);
-  console.log(`  Files:    ${plan.length}`);
-  console.log(`  Total:    ${formatBytes(totalBytes)}`);
-  console.log(`  ${"\u2500".repeat(60)}
-`);
+  console.log(chalk.bold(`
+  ${formatDownloadPlanSummary(plan.length, totalBytes, outputDir)}`));
   for (const item of plan) {
     const size = item.file.size !== void 0 ? formatBytes(item.file.size) : "?";
-    const displayPath = truncatePath(item.file.path);
-    console.log(`  ${chalk.dim(size.padStart(12))}  ${displayPath}`);
+    console.log(`  ${chalk.dim(size)} ${truncatePath(item.file.path)}`);
   }
   console.log("");
 }
 function createProgressDisplay(totalSize) {
-  let lastUpdateTime = Date.now();
-  let completedBytes = 0;
-  let currentFileIndex = 0;
-  let totalFiles = 0;
+  const aggregate = new DownloadProgressAggregator(totalSize, performance.now());
   return {
-    setFileInfo(index, total) {
-      currentFileIndex = index;
-      totalFiles = total;
-    },
-    addCompleted(bytes) {
-      completedBytes += bytes;
+    setFileInfo(_index, _total) {
     },
     update(info) {
-      const totalDownloaded = completedBytes + info.downloadedBytes;
-      const now = Date.now();
-      const elapsed = (now - lastUpdateTime) / 1e3;
-      if (elapsed >= 2) {
-        const speed = info.speed;
-        const avgSpeed = info.averageSpeed;
-        const percent = totalSize > 0 ? (totalDownloaded / totalSize * 100).toFixed(1) : "?";
-        const eta = avgSpeed > 0 && totalSize > 0 ? Math.ceil((totalSize - totalDownloaded) / avgSpeed) : null;
-        const progressParts = [
-          chalk.dim(`  [${currentFileIndex + 1}/${totalFiles}]`),
-          chalk.cyan(`${percent}%`),
-          chalk.dim(`|`),
-          chalk.green(formatSpeed(speed)),
-          chalk.dim(`(avg: ${formatSpeed(avgSpeed)})`),
-          chalk.dim(`|`),
-          `${formatBytes(totalDownloaded)} / ${formatBytes(totalSize)}`
-        ];
-        if (eta !== null && eta > 0) {
-          const etaStr = eta < 60 ? `${eta}s` : eta < 3600 ? `${Math.floor(eta / 60)}m ${eta % 60}s` : `${Math.floor(eta / 3600)}h ${Math.floor(eta % 3600 / 60)}m`;
-          progressParts.push(chalk.dim(`| ETA: ${etaStr}`));
-        }
-        process.stdout.write("\r" + progressParts.join(" "));
-        lastUpdateTime = now;
+      const snapshot = aggregate.update(info.filePath, info, performance.now());
+      const percent = snapshot.percent === null ? "?" : `${snapshot.percent.toFixed(1)}%`;
+      const progressParts = [
+        chalk.cyan(percent),
+        chalk.green(formatSpeed(snapshot.speed)),
+        `${formatBytes(snapshot.downloadedBytes)} / ${formatBytes(totalSize)}`
+      ];
+      if (snapshot.etaSeconds !== null && snapshot.etaSeconds > 0) {
+        progressParts.push(chalk.dim(`ETA ${snapshot.etaSeconds}s`));
+      }
+      process.stdout.write(`\r${progressParts.join(" | ")}`);
+    },
+    complete(item, status) {
+      const snapshot = aggregate.complete(item.file.path, item.file.size ?? 0, status);
+      if (status !== "failed" && status !== "cancelled") {
+        process.stdout.write(`\r  ${chalk.green(status === "skipped" ? "Skipped" : "Done")} ${truncatePath(item.file.path)} (${formatBytes(snapshot.downloadedBytes)}/${formatBytes(totalSize)})
+`);
       }
     },
     finish() {
@@ -3866,13 +4025,12 @@ function pullCommand() {
             console.log(
               chalk.dim(`  [${index + 1}/${total}] ${pct}% `) + truncatePath(item.file.path)
             );
-            progressDisplay.setFileInfo(index, total);
           },
           onProgress: (info) => {
             progressDisplay.update(info);
           },
-          onFileComplete: (item) => {
-            progressDisplay.addCompleted(item.file.size ?? 0);
+          onFileComplete: (item, _index, _total, status) => {
+            progressDisplay.complete(item, status);
           }
         });
         progressDisplay.finish();
@@ -3909,13 +4067,12 @@ function pullCommand() {
           console.log(
             chalk.dim(`  [${index + 1}/${total}] ${pct}% `) + truncatePath(item.file.path)
           );
-          progressDisplay.setFileInfo(index, total);
         },
         onProgress: (info) => {
           progressDisplay.update(info);
         },
-        onFileComplete: (item) => {
-          progressDisplay.addCompleted(item.file.size ?? 0);
+        onFileComplete: (item, _index, _total, status) => {
+          progressDisplay.complete(item, status);
         }
       });
       progressDisplay.finish();
@@ -3951,13 +4108,12 @@ function pullCommand() {
           console.log(
             chalk.dim(`  [${index + 1}/${total}] ${pct}% `) + truncatePath(item.file.path)
           );
-          progressDisplay.setFileInfo(index, total);
         },
         onProgress: (info) => {
           progressDisplay.update(info);
         },
-        onFileComplete: (item) => {
-          progressDisplay.addCompleted(item.file.size ?? 0);
+        onFileComplete: (item, _index, _total, status) => {
+          progressDisplay.complete(item, status);
         }
       });
       progressDisplay.finish();
@@ -3998,7 +4154,8 @@ init_format();
 init_types();
 function findCommand() {
   const cmd = addCommonOptions(
-    new Command("find").description("Query repository information and available quantization versions").argument("[repoId]", "repository identifier (e.g. meta-llama/Llama-2-7b)").option("-m, --model <MODEL_ID>", "model repository ID").option("-d, --dataset <DATASET_ID>", "dataset repository ID").option("--repo-type <type>", "repository type: model or dataset").option("--revision <rev>", "specific revision / branch / tag").option("--hf-token <token>", "Hugging Face authentication token").option("--modelscope-token <token>", "ModelScope authentication token").option("--json", "output as JSON")
+    new Command("find").description("Query repository information and available quantization versions").argument("[repoId]", "repository identifier (e.g. meta-llama/Llama-2-7b)").option("-m, --model <MODEL_ID>", "model repository ID").option("-d, --dataset <DATASET_ID>", "dataset repository ID").option("--repo-type <type>", "repository type: model or dataset").option("--revision <rev>", "specific revision / branch / tag").option("--hf-token <token>", "Hugging Face authentication token").option("--modelscope-token <token>", "ModelScope authentication token").option("--json", "output as JSON"),
+    { download: false }
   );
   cmd.action(async (repoId, opts) => {
     const effectiveRepoId = repoId ?? opts.model ?? opts.dataset;

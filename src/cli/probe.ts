@@ -59,7 +59,13 @@ function formatRow(result: ProbeResult, recommended: SourceKind): string {
 export function probeCommand(): Command {
   const cmd = addCommonOptions(
     new Command('probe')
-      .description('Probe upstream sources for latency and availability'),
+      .description('Probe upstream sources for latency and availability')
+      .option(
+        '--timeout <ms>',
+        'timeout in milliseconds for each probe request (default 5000)',
+        parseInt,
+      ),
+    { download: false },
   );
 
   cmd.action(async (opts) => {

@@ -10,6 +10,10 @@ import { Command } from 'commander';
 import { loadConfig, mergeConfig } from '../lib/config.js';
 import { buildFilter } from '../lib/filter.js';
 import { formatBytes, formatSpeed, truncatePath, chalk } from '../lib/format.js';
+import {
+  DownloadProgressAggregator,
+  formatDownloadPlanSummary,
+} from '../transfer/progress.js';
 import { getAdapter, autoDetect } from '../adapters/registry.js';
 import { resolveToken, authHeaders } from '../net/auth.js';
 import { probeAll, chooseBest } from '../net/probe.js';
@@ -41,17 +45,11 @@ import type { DownloadProgressInfo } from '../transfer/worker.js';
 function displayPlan(plan: DownloadPlanItem[], outputDir: string): void {
   const totalBytes = plan.reduce((sum, item) => sum + (item.file.size ?? 0), 0);
 
-  console.log(chalk.bold('\n  Download Plan'));
-  console.log(`  ${'─'.repeat(60)}`);
-  console.log(`  Output:   ${chalk.cyan(outputDir)}`);
-  console.log(`  Files:    ${plan.length}`);
-  console.log(`  Total:    ${formatBytes(totalBytes)}`);
-  console.log(`  ${'─'.repeat(60)}\n`);
+  console.log(chalk.bold(`\n  ${formatDownloadPlanSummary(plan.length, totalBytes, outputDir)}`));
 
   for (const item of plan) {
     const size = item.file.size !== undefined ? formatBytes(item.file.size) : '?';
-    const displayPath = truncatePath(item.file.path);
-    console.log(`  ${chalk.dim(size.padStart(12))}  ${displayPath}`);
+    console.log(`  ${chalk.dim(size)} ${truncatePath(item.file.path)}`);
   }
 
   console.log('');
@@ -66,62 +64,39 @@ function displayPlan(plan: DownloadPlanItem[], outputDir: string): void {
  * Updates every 2 seconds with current speed and average speed.
  */
 function createProgressDisplay(totalSize: number) {
-  let lastUpdateTime = Date.now();
-  let completedBytes = 0;
-  let currentFileIndex = 0;
-  let totalFiles = 0;
+  const aggregate = new DownloadProgressAggregator(totalSize, performance.now());
 
   return {
-    setFileInfo(index: number, total: number) {
-      currentFileIndex = index;
-      totalFiles = total;
-    },
-
-    addCompleted(bytes: number) {
-      completedBytes += bytes;
+    setFileInfo(_index: number, _total: number) {
+      // Kept for the command callback contract; the aggregate is plan-wide.
     },
 
     update(info: DownloadProgressInfo) {
-      // Current file's bytes ride on top of the bytes already written by
-      // previous files, so the total doesn't jump backward between files.
-      const totalDownloaded = completedBytes + info.downloadedBytes;
-      const now = Date.now();
-      const elapsed = (now - lastUpdateTime) / 1000;
+      const snapshot = aggregate.update(info.filePath, info, performance.now());
+      const percent = snapshot.percent === null ? '?' : `${snapshot.percent.toFixed(1)}%`;
+      const progressParts = [
+        chalk.cyan(percent),
+        chalk.green(formatSpeed(snapshot.speed)),
+        `${formatBytes(snapshot.downloadedBytes)} / ${formatBytes(totalSize)}`,
+      ];
 
-      // Update display every 2 seconds
-      if (elapsed >= 2) {
-        const speed = info.speed;
-        const avgSpeed = info.averageSpeed;
-        const percent = totalSize > 0 ? ((totalDownloaded / totalSize) * 100).toFixed(1) : '?';
-        const eta = avgSpeed > 0 && totalSize > 0
-          ? Math.ceil((totalSize - totalDownloaded) / avgSpeed)
-          : null;
+      if (snapshot.etaSeconds !== null && snapshot.etaSeconds > 0) {
+        progressParts.push(chalk.dim(`ETA ${snapshot.etaSeconds}s`));
+      }
 
-        // Build progress line
-        const progressParts = [
-          chalk.dim(`  [${currentFileIndex + 1}/${totalFiles}]`),
-          chalk.cyan(`${percent}%`),
-          chalk.dim(`|`),
-          chalk.green(formatSpeed(speed)),
-          chalk.dim(`(avg: ${formatSpeed(avgSpeed)})`),
-          chalk.dim(`|`),
-          `${formatBytes(totalDownloaded)} / ${formatBytes(totalSize)}`,
-        ];
+      process.stdout.write(`\r${progressParts.join(' | ')}`);
+    },
 
-        if (eta !== null && eta > 0) {
-          const etaStr = eta < 60 ? `${eta}s` : eta < 3600 ? `${Math.floor(eta / 60)}m ${eta % 60}s` : `${Math.floor(eta / 3600)}h ${Math.floor((eta % 3600) / 60)}m`;
-          progressParts.push(chalk.dim(`| ETA: ${etaStr}`));
-        }
-
-        // Use \r to overwrite the line
-        process.stdout.write('\r' + progressParts.join(' '));
-        lastUpdateTime = now;
+    complete(item: DownloadPlanItem, status: 'downloaded' | 'skipped' | 'failed' | 'cancelled') {
+      const snapshot = aggregate.complete(item.file.path, item.file.size ?? 0, status);
+      if (status !== 'failed' && status !== 'cancelled') {
+        process.stdout.write(`\r  ${chalk.green(status === 'skipped' ? 'Skipped' : 'Done')} ${truncatePath(item.file.path)} (${formatBytes(snapshot.downloadedBytes)}/${formatBytes(totalSize)})\n`);
       }
     },
 
     finish() {
       process.stdout.write('\n');
-    }
+    },
   };
 }
 
@@ -373,8 +348,8 @@ export function pullCommand(): Command {
           onProgress: (info) => {
             progressDisplay.update(info);
           },
-          onFileComplete: (item) => {
-            progressDisplay.addCompleted(item.file.size ?? 0);
+          onFileComplete: (item, _index, _total, status) => {
+            progressDisplay.complete(item, status);
           },
         });
 
@@ -436,8 +411,8 @@ export function pullCommand(): Command {
         onProgress: (info) => {
           progressDisplay.update(info);
         },
-        onFileComplete: (item) => {
-          progressDisplay.addCompleted(item.file.size ?? 0);
+        onFileComplete: (item, _index, _total, status) => {
+          progressDisplay.complete(item, status);
         },
       });
 
@@ -497,8 +472,8 @@ export function pullCommand(): Command {
         onProgress: (info) => {
           progressDisplay.update(info);
         },
-        onFileComplete: (item) => {
-          progressDisplay.addCompleted(item.file.size ?? 0);
+        onFileComplete: (item, _index, _total, status) => {
+          progressDisplay.complete(item, status);
         },
       });
 

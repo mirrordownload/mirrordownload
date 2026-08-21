@@ -10,7 +10,7 @@ import os, { homedir } from 'os';
 import 'chalk';
 import fs, { stat, mkdir } from 'fs/promises';
 import toml from 'toml';
-import { DownloadEngine, DownloadTask, ResumeStore } from '@transferx/downloader';
+import { DownloadTask, ResumeStore, DownloadEngine } from '@transferx/downloader';
 import { createHash } from 'crypto';
 
 // src/lib/types.ts
@@ -2490,6 +2490,46 @@ async function loadConfig() {
   const fileConfig = await findConfigFile();
   return fileConfig ?? {};
 }
+
+// src/transfer/progress.ts
+var LowSpeedMonitor = class {
+  belowSince;
+  triggered = false;
+  thresholdBytesPerSecond;
+  durationMs;
+  constructor(opts = {}) {
+    this.thresholdBytesPerSecond = opts.thresholdBytesPerSecond ?? 100 * 1024;
+    this.durationMs = opts.durationMs ?? 6e4;
+  }
+  update(speedBytesPerSecond, now = performance.now()) {
+    if (this.triggered) return false;
+    const isLow = !Number.isFinite(speedBytesPerSecond) || speedBytesPerSecond <= this.thresholdBytesPerSecond;
+    if (!isLow) {
+      this.belowSince = void 0;
+      return false;
+    }
+    this.belowSince ??= now;
+    if (now - this.belowSince < this.durationMs) return false;
+    this.triggered = true;
+    return true;
+  }
+  reset() {
+    this.belowSince = void 0;
+    this.triggered = false;
+  }
+};
+function normalizeDownloadThreads(raw, fallback = 5) {
+  const safeFallback = Number.isFinite(fallback) && fallback >= 1 ? Math.floor(fallback) : 5;
+  if (raw === void 0 || !Number.isFinite(raw) || raw < 1) {
+    return safeFallback;
+  }
+  return Math.floor(raw);
+}
+
+// src/transfer/worker.ts
+var DEFAULT_LOW_SPEED_THRESHOLD = 100 * 1024;
+var DEFAULT_LOW_SPEED_DURATION_MS = 6e4;
+var DEFAULT_RESUME_STORE_DIR = ".transferx-downloads";
 function deriveSessionId(url, outputPath) {
   return createHash("sha256").update(`${url}\0${outputPath}`).digest("hex").slice(0, 16);
 }
@@ -2509,7 +2549,7 @@ async function migrateSessionForNewUrl(storeDir, newUrl, outputPath) {
   if (existing) return;
   const all = await store.listAll();
   const match2 = all.find(
-    (s) => s.outputPath === outputPath && (s.status === "running" || s.status === "paused" || s.status === "cancelled")
+    (s) => s.outputPath === outputPath && (s.status === "running" || s.status === "paused" || s.status === "cancelled" || s.status === "failed")
   );
   if (!match2) return;
   const migrated = {
@@ -2522,24 +2562,21 @@ async function migrateSessionForNewUrl(storeDir, newUrl, outputPath) {
   await store.save(migrated);
   await store.delete(match2.id);
 }
-async function downloadFile(item, url, opts) {
-  const { targetPath, file } = item;
-  await mkdir(dirname(targetPath), { recursive: true });
-  const finalUrl = await resolveUrl(url, {
-    headers: opts.headers,
-    signal: opts.signal
-  });
-  await migrateSessionForNewUrl(".transferx-downloads", finalUrl, targetPath);
-  const engine = new DownloadEngine({
+function createEngine(opts) {
+  const initialConcurrency = Math.min(
+    normalizeDownloadThreads(opts.concurrency, 16),
+    64
+  );
+  return new DownloadEngine({
+    storeDir: opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
     config: {
       concurrency: {
-        initial: opts.concurrency ?? 32,
-        min: 8,
-        max: 64,
+        initial: initialConcurrency,
+        min: Math.min(initialConcurrency, 8),
+        max: Math.max(64, initialConcurrency),
         adaptive: true
       },
       chunkSize: 32 * 1024 * 1024,
-      // 32 MiB chunks for large files
       progressIntervalMs: 200,
       timeoutMs: 12e4,
       retry: {
@@ -2548,55 +2585,115 @@ async function downloadFile(item, url, opts) {
         maxDelayMs: 3e4,
         jitterMs: 500
       },
-      headers: opts.headers
+      headers: opts.headers,
+      fetch: void 0
     }
   });
-  const task = engine.createTask(finalUrl, targetPath);
-  const dl = new DownloadTask(task);
-  let lastBytes = 0;
-  let lastTime = Date.now();
-  let totalStartTime = Date.now();
-  let hasBaseline = false;
-  let currentSpeed = 0;
-  let averageSpeed = 0;
-  dl.on("progress", (p) => {
-    const now = Date.now();
-    if (!hasBaseline) {
-      lastBytes = p.downloadedBytes;
-      lastTime = now;
-      hasBaseline = true;
-      return;
-    }
-    const elapsed = (now - lastTime) / 1e3;
-    if (elapsed >= 0.5) {
-      const bytesDiff = p.downloadedBytes - lastBytes;
-      currentSpeed = bytesDiff / elapsed;
-      const totalElapsed = (now - totalStartTime) / 1e3;
-      averageSpeed = p.downloadedBytes / totalElapsed;
-      lastBytes = p.downloadedBytes;
-      lastTime = now;
+}
+async function downloadFile(item, url, opts) {
+  const { targetPath, file } = item;
+  const clock = opts.now ?? (() => performance.now());
+  const maxAutoRecoveries = Math.max(0, Math.floor(opts.maxAutoRecoveries ?? 1));
+  await mkdir(dirname(targetPath), { recursive: true });
+  const finalUrl = await resolveUrl(url, {
+    headers: opts.headers,
+    signal: opts.signal
+  });
+  await migrateSessionForNewUrl(
+    opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
+    finalUrl,
+    targetPath
+  );
+  let recoveries = 0;
+  while (true) {
+    const engine = createEngine(opts);
+    const task = engine.createTask(finalUrl, targetPath);
+    const dl = new DownloadTask(task);
+    const lowSpeedMonitor = new LowSpeedMonitor({
+      thresholdBytesPerSecond: opts.lowSpeedThresholdBytesPerSecond ?? DEFAULT_LOW_SPEED_THRESHOLD,
+      durationMs: opts.lowSpeedDurationMs ?? DEFAULT_LOW_SPEED_DURATION_MS
+    });
+    let lastBytes;
+    let lastTime;
+    let downloadStartTime;
+    let baselineBytes = 0;
+    let recoveryRequested = false;
+    let recoveryPromise;
+    let externalCancelPromise;
+    const requestRecovery = () => {
+      if (recoveryRequested || opts.signal?.aborted || recoveries >= maxAutoRecoveries) {
+        return;
+      }
+      recoveryRequested = true;
+      recoveries += 1;
+      console.warn(
+        `  CDN slow (${Math.round(opts.lowSpeedThresholdBytesPerSecond ?? DEFAULT_LOW_SPEED_THRESHOLD)} B/s); reconnecting with resume...`
+      );
+      recoveryPromise = dl.cancel();
+      void recoveryPromise.catch(() => void 0);
+    };
+    const onProgress = (p) => {
+      const now = clock();
+      let speed = 0;
+      if (lastBytes === void 0 || lastTime === void 0) {
+        baselineBytes = p.downloadedBytes;
+        lastBytes = p.downloadedBytes;
+        lastTime = now;
+        downloadStartTime = now;
+      } else {
+        const elapsed = (now - lastTime) / 1e3;
+        if (elapsed > 0) {
+          speed = Math.max(0, (p.downloadedBytes - lastBytes) / elapsed);
+        }
+        lastBytes = p.downloadedBytes;
+        lastTime = now;
+      }
+      const elapsedSinceStart = downloadStartTime === void 0 ? 0 : Math.max(0, (now - downloadStartTime) / 1e3);
+      const averageSpeed = elapsedSinceStart > 0 ? Math.max(0, (p.downloadedBytes - baselineBytes) / elapsedSinceStart) : 0;
       opts.onProgress?.({
+        filePath: item.file.path,
         downloadedBytes: p.downloadedBytes,
-        speed: currentSpeed,
+        speed,
         averageSpeed
       });
+      if (maxAutoRecoveries > recoveries && lowSpeedMonitor.update(speed, now)) {
+        requestRecovery();
+      }
+    };
+    const onLog = ({ level, message }) => {
+      if (level === "error") {
+        console.error(`  [transferx] ${message}`);
+      }
+    };
+    const onAbort = () => {
+      externalCancelPromise ??= dl.cancel();
+      void externalCancelPromise.catch(() => void 0);
+    };
+    dl.on("progress", onProgress);
+    dl.on("log", onLog);
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const session = await dl.start();
+      if (file.size !== void 0 && session.downloadedBytes !== file.size) {
+        throw new Error(
+          `Size mismatch for ${file.path}: expected ${file.size}, got ${session.downloadedBytes}`
+        );
+      }
+      return;
+    } catch (err) {
+      if (recoveryRequested) {
+        await recoveryPromise;
+        continue;
+      }
+      if (opts.signal?.aborted) {
+        await externalCancelPromise;
+      }
+      throw err;
+    } finally {
+      dl.off("progress", onProgress);
+      dl.off("log", onLog);
+      opts.signal?.removeEventListener("abort", onAbort);
     }
-  });
-  dl.on("log", ({ level, message }) => {
-    if (level === "error") {
-      console.error(`  [transferx] ${message}`);
-    }
-  });
-  if (opts.signal) {
-    opts.signal.addEventListener("abort", () => {
-      dl.cancel();
-    }, { once: true });
-  }
-  const session = await dl.start();
-  if (file.size !== void 0 && session.downloadedBytes !== file.size) {
-    throw new Error(
-      `Size mismatch for ${file.path}: expected ${file.size}, got ${session.downloadedBytes}`
-    );
   }
 }
 
@@ -2615,7 +2712,7 @@ async function executePlan(plan, adapter, repo, opts) {
   const result = { downloaded: 0, skipped: 0, failed: 0 };
   if (total === 0) return result;
   const rawThreads = opts.threads ?? 5;
-  const threads = Number.isFinite(rawThreads) && rawThreads >= 1 ? Math.floor(rawThreads) : 5;
+  const threads = normalizeDownloadThreads(rawThreads);
   const concurrency = Math.min(threads, total);
   for (let i = 0; i < total; i += concurrency) {
     if (opts.signal?.aborted) break;
@@ -2624,6 +2721,7 @@ async function executePlan(plan, adapter, repo, opts) {
       const index = i + batchIdx;
       opts.onFileStart?.(item, index, total);
       return (async () => {
+        let completionStatus = "failed";
         try {
           const url = adapter.downloadUrl(repo, item.file.path);
           let wasSkipped = false;
@@ -2631,6 +2729,7 @@ async function executePlan(plan, adapter, repo, opts) {
             const stats = await stat(item.targetPath);
             if (item.file.size !== void 0 && stats.size === item.file.size) {
               wasSkipped = true;
+              completionStatus = "skipped";
             }
           } catch {
           }
@@ -2639,17 +2738,21 @@ async function executePlan(plan, adapter, repo, opts) {
               signal: opts.signal,
               headers: opts.headers,
               onProgress: opts.onProgress,
-              concurrency: Math.min(opts.threads ?? 16, 32)
+              concurrency: threads
             });
+            completionStatus = "downloaded";
           }
           result[wasSkipped ? "skipped" : "downloaded"]++;
         } catch (err) {
-          if (opts.signal?.aborted) return;
-          result.failed++;
-          const message = err instanceof Error ? err.message : String(err);
-          console.error(`Failed to download ${item.file.path}: ${message}`);
+          const cancelled = opts.signal?.aborted === true;
+          completionStatus = cancelled ? "cancelled" : "failed";
+          if (!cancelled) {
+            result.failed++;
+            const message = err instanceof Error ? err.message : String(err);
+            console.error(`Failed to download ${item.file.path}: ${message}`);
+          }
         } finally {
-          opts.onFileComplete?.(item, index, total);
+          opts.onFileComplete?.(item, index, total, completionStatus);
         }
       })();
     });

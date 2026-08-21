@@ -15,6 +15,8 @@ import type {
 import type { SourceAdapter } from '../adapters/types.js';
 import { downloadFile } from './worker.js';
 import type { DownloadProgressInfo } from './worker.js';
+import { normalizeDownloadThreads } from './progress.js';
+import type { DownloadCompletionStatus } from './progress.js';
 
 // ---------------------------------------------------------------------------
 // Build download plan
@@ -55,7 +57,12 @@ export interface ExecutePlanOptions {
   signal?: AbortSignal;
   headers?: Record<string, string>;
   onFileStart?: (item: DownloadPlanItem, index: number, total: number) => void;
-  onFileComplete?: (item: DownloadPlanItem, index: number, total: number) => void;
+  onFileComplete?: (
+    item: DownloadPlanItem,
+    index: number,
+    total: number,
+    status: DownloadCompletionStatus,
+  ) => void;
   onProgress?: (info: DownloadProgressInfo) => void;
 }
 
@@ -87,9 +94,7 @@ export async function executePlan(
   // non-finite / non-positive values from the CLI (e.g. `--threads abc` parses
   // to NaN, `--threads 0` would make the batch loop spin forever).
   const rawThreads = opts.threads ?? 5;
-  const threads = Number.isFinite(rawThreads) && rawThreads >= 1
-    ? Math.floor(rawThreads)
-    : 5;
+  const threads = normalizeDownloadThreads(rawThreads);
   const concurrency = Math.min(threads, total);
 
   // Process files in batches of `concurrency`.
@@ -102,6 +107,7 @@ export async function executePlan(
       opts.onFileStart?.(item, index, total);
 
       return (async () => {
+        let completionStatus: DownloadCompletionStatus = 'failed';
         try {
           const url = adapter.downloadUrl(repo, item.file.path);
 
@@ -111,6 +117,7 @@ export async function executePlan(
             const stats = await stat(item.targetPath);
             if (item.file.size !== undefined && stats.size === item.file.size) {
               wasSkipped = true;
+              completionStatus = 'skipped';
             }
           } catch {
             // File doesn't exist — proceed with download.
@@ -121,18 +128,22 @@ export async function executePlan(
               signal: opts.signal,
               headers: opts.headers,
               onProgress: opts.onProgress,
-              concurrency: Math.min(opts.threads ?? 16, 32),
+              concurrency: threads,
             });
+            completionStatus = 'downloaded';
           }
 
           result[wasSkipped ? 'skipped' : 'downloaded']++;
         } catch (err: unknown) {
-          if (opts.signal?.aborted) return;
-          result.failed++;
-          const message = err instanceof Error ? err.message : String(err);
-          console.error(`Failed to download ${item.file.path}: ${message}`);
+          const cancelled = opts.signal?.aborted === true;
+          completionStatus = cancelled ? 'cancelled' : 'failed';
+          if (!cancelled) {
+            result.failed++;
+            const message = err instanceof Error ? err.message : String(err);
+            console.error(`Failed to download ${item.file.path}: ${message}`);
+          }
         } finally {
-          opts.onFileComplete?.(item, index, total);
+          opts.onFileComplete?.(item, index, total, completionStatus);
         }
       })();
     });

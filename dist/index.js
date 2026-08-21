@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { Pool } from 'undici';
 import { existsSync, readFileSync } from 'fs';
-import path2, { join, dirname } from 'path';
+import path2, { dirname, join } from 'path';
 import os, { homedir } from 'os';
-import fs, { stat, mkdir } from 'fs/promises';
-import { DownloadEngine, DownloadTask, ResumeStore } from '@transferx/downloader';
+import fs, { mkdir, stat } from 'fs/promises';
+import { DownloadTask, ResumeStore, DownloadEngine } from '@transferx/downloader';
 import { createHash } from 'crypto';
-import toml from 'toml';
 import 'chalk';
+import toml from 'toml';
 
 // src/lib/types.ts
 var RepoType = /* @__PURE__ */ ((RepoType2) => {
@@ -538,6 +538,153 @@ function chooseBest(results) {
   withLatency.sort((a, b) => a.latencyMs - b.latencyMs);
   return withLatency[0].source;
 }
+var BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
+function formatBytes(bytes) {
+  if (bytes < 0) {
+    return `-${formatBytes(-bytes)}`;
+  }
+  if (bytes === 0) {
+    return "0 B";
+  }
+  const exponent = Math.min(
+    Math.floor(Math.log(bytes) / Math.log(1024)),
+    BYTE_UNITS.length - 1
+  );
+  const value = bytes / 1024 ** exponent;
+  const unit = BYTE_UNITS[exponent];
+  if (exponent === 0) {
+    return `${bytes} ${unit}`;
+  }
+  return `${value.toFixed(2)} ${unit}`;
+}
+function formatDuration(ms) {
+  if (ms < 0) {
+    return `-${formatDuration(-ms)}`;
+  }
+  if (ms === 0) {
+    return "0ms";
+  }
+  const parts = [];
+  const totalSeconds = Math.floor(ms / 1e3);
+  const remainingMs = ms % 1e3;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds % 3600 / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) {
+    parts.push(`${hours}h`);
+  }
+  if (minutes > 0) {
+    parts.push(`${minutes}m`);
+  }
+  if (seconds > 0) {
+    parts.push(`${seconds}s`);
+  }
+  if (parts.length === 0 || parts.length === 1 && parts[0] === "0s") {
+    return `${remainingMs}ms`;
+  }
+  return parts.join(" ");
+}
+var DEFAULT_MAX_LEN = 60;
+function truncatePath(p, maxLen = DEFAULT_MAX_LEN) {
+  if (p.length <= maxLen) {
+    return p;
+  }
+  const available = maxLen - 1;
+  const tailLen = Math.min(available, Math.floor(available * 0.7));
+  const headLen = available - tailLen;
+  const head = p.slice(0, headLen);
+  const tail = p.slice(p.length - tailLen);
+  return `${head}\u2026${tail}`;
+}
+
+// src/transfer/progress.ts
+var DownloadProgressAggregator = class {
+  constructor(totalBytes, startTime = performance.now()) {
+    this.totalBytes = totalBytes;
+    this.startTime = startTime;
+  }
+  totalBytes;
+  startTime;
+  files = /* @__PURE__ */ new Map();
+  completedFiles = /* @__PURE__ */ new Set();
+  completedBytes = 0;
+  update(fileId, sample, now = performance.now()) {
+    this.files.set(fileId, {
+      downloadedBytes: Math.max(0, sample.downloadedBytes),
+      speed: Math.max(0, Number.isFinite(sample.speed) ? sample.speed : 0)
+    });
+    return this.snapshot(now);
+  }
+  complete(fileId, fileBytes, status) {
+    this.files.delete(fileId);
+    if ((status === "downloaded" || status === "skipped") && !this.completedFiles.has(fileId)) {
+      this.completedFiles.add(fileId);
+      this.completedBytes += Math.max(0, fileBytes);
+    }
+    return this.snapshot();
+  }
+  snapshot(now = performance.now()) {
+    let activeBytes = 0;
+    let speed = 0;
+    for (const file of this.files.values()) {
+      activeBytes += file.downloadedBytes;
+      speed += file.speed;
+    }
+    const downloadedBytes = this.completedBytes + activeBytes;
+    const elapsedSeconds = Math.max(0, (now - this.startTime) / 1e3);
+    const averageSpeed = elapsedSeconds > 0 ? downloadedBytes / elapsedSeconds : 0;
+    const percent = this.totalBytes > 0 ? Math.round(downloadedBytes / this.totalBytes * 1e3) / 10 : null;
+    const etaSeconds = averageSpeed > 0 && this.totalBytes > downloadedBytes ? Math.ceil((this.totalBytes - downloadedBytes) / averageSpeed) : null;
+    return {
+      downloadedBytes,
+      speed,
+      averageSpeed,
+      percent,
+      etaSeconds
+    };
+  }
+};
+var LowSpeedMonitor = class {
+  belowSince;
+  triggered = false;
+  thresholdBytesPerSecond;
+  durationMs;
+  constructor(opts = {}) {
+    this.thresholdBytesPerSecond = opts.thresholdBytesPerSecond ?? 100 * 1024;
+    this.durationMs = opts.durationMs ?? 6e4;
+  }
+  update(speedBytesPerSecond, now = performance.now()) {
+    if (this.triggered) return false;
+    const isLow = !Number.isFinite(speedBytesPerSecond) || speedBytesPerSecond <= this.thresholdBytesPerSecond;
+    if (!isLow) {
+      this.belowSince = void 0;
+      return false;
+    }
+    this.belowSince ??= now;
+    if (now - this.belowSince < this.durationMs) return false;
+    this.triggered = true;
+    return true;
+  }
+  reset() {
+    this.belowSince = void 0;
+    this.triggered = false;
+  }
+};
+function formatDownloadPlanSummary(fileCount, totalBytes, outputDir) {
+  return `Download: ${fileCount} files | ${formatBytes(totalBytes)} | ${outputDir}`;
+}
+function normalizeDownloadThreads(raw, fallback = 5) {
+  const safeFallback = Number.isFinite(fallback) && fallback >= 1 ? Math.floor(fallback) : 5;
+  if (raw === void 0 || !Number.isFinite(raw) || raw < 1) {
+    return safeFallback;
+  }
+  return Math.floor(raw);
+}
+
+// src/transfer/worker.ts
+var DEFAULT_LOW_SPEED_THRESHOLD = 100 * 1024;
+var DEFAULT_LOW_SPEED_DURATION_MS = 6e4;
+var DEFAULT_RESUME_STORE_DIR = ".transferx-downloads";
 function deriveSessionId(url, outputPath) {
   return createHash("sha256").update(`${url}\0${outputPath}`).digest("hex").slice(0, 16);
 }
@@ -557,7 +704,7 @@ async function migrateSessionForNewUrl(storeDir, newUrl, outputPath) {
   if (existing) return;
   const all = await store.listAll();
   const match2 = all.find(
-    (s) => s.outputPath === outputPath && (s.status === "running" || s.status === "paused" || s.status === "cancelled")
+    (s) => s.outputPath === outputPath && (s.status === "running" || s.status === "paused" || s.status === "cancelled" || s.status === "failed")
   );
   if (!match2) return;
   const migrated = {
@@ -570,24 +717,21 @@ async function migrateSessionForNewUrl(storeDir, newUrl, outputPath) {
   await store.save(migrated);
   await store.delete(match2.id);
 }
-async function downloadFile(item, url, opts) {
-  const { targetPath, file } = item;
-  await mkdir(dirname(targetPath), { recursive: true });
-  const finalUrl = await resolveUrl(url, {
-    headers: opts.headers,
-    signal: opts.signal
-  });
-  await migrateSessionForNewUrl(".transferx-downloads", finalUrl, targetPath);
-  const engine = new DownloadEngine({
+function createEngine(opts) {
+  const initialConcurrency = Math.min(
+    normalizeDownloadThreads(opts.concurrency, 16),
+    64
+  );
+  return new DownloadEngine({
+    storeDir: opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
     config: {
       concurrency: {
-        initial: opts.concurrency ?? 32,
-        min: 8,
-        max: 64,
+        initial: initialConcurrency,
+        min: Math.min(initialConcurrency, 8),
+        max: Math.max(64, initialConcurrency),
         adaptive: true
       },
       chunkSize: 32 * 1024 * 1024,
-      // 32 MiB chunks for large files
       progressIntervalMs: 200,
       timeoutMs: 12e4,
       retry: {
@@ -596,55 +740,115 @@ async function downloadFile(item, url, opts) {
         maxDelayMs: 3e4,
         jitterMs: 500
       },
-      headers: opts.headers
+      headers: opts.headers,
+      fetch: void 0
     }
   });
-  const task = engine.createTask(finalUrl, targetPath);
-  const dl = new DownloadTask(task);
-  let lastBytes = 0;
-  let lastTime = Date.now();
-  let totalStartTime = Date.now();
-  let hasBaseline = false;
-  let currentSpeed = 0;
-  let averageSpeed = 0;
-  dl.on("progress", (p) => {
-    const now = Date.now();
-    if (!hasBaseline) {
-      lastBytes = p.downloadedBytes;
-      lastTime = now;
-      hasBaseline = true;
-      return;
-    }
-    const elapsed = (now - lastTime) / 1e3;
-    if (elapsed >= 0.5) {
-      const bytesDiff = p.downloadedBytes - lastBytes;
-      currentSpeed = bytesDiff / elapsed;
-      const totalElapsed = (now - totalStartTime) / 1e3;
-      averageSpeed = p.downloadedBytes / totalElapsed;
-      lastBytes = p.downloadedBytes;
-      lastTime = now;
+}
+async function downloadFile(item, url, opts) {
+  const { targetPath, file } = item;
+  const clock = opts.now ?? (() => performance.now());
+  const maxAutoRecoveries = Math.max(0, Math.floor(opts.maxAutoRecoveries ?? 1));
+  await mkdir(dirname(targetPath), { recursive: true });
+  const finalUrl = await resolveUrl(url, {
+    headers: opts.headers,
+    signal: opts.signal
+  });
+  await migrateSessionForNewUrl(
+    opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
+    finalUrl,
+    targetPath
+  );
+  let recoveries = 0;
+  while (true) {
+    const engine = createEngine(opts);
+    const task = engine.createTask(finalUrl, targetPath);
+    const dl = new DownloadTask(task);
+    const lowSpeedMonitor = new LowSpeedMonitor({
+      thresholdBytesPerSecond: opts.lowSpeedThresholdBytesPerSecond ?? DEFAULT_LOW_SPEED_THRESHOLD,
+      durationMs: opts.lowSpeedDurationMs ?? DEFAULT_LOW_SPEED_DURATION_MS
+    });
+    let lastBytes;
+    let lastTime;
+    let downloadStartTime;
+    let baselineBytes = 0;
+    let recoveryRequested = false;
+    let recoveryPromise;
+    let externalCancelPromise;
+    const requestRecovery = () => {
+      if (recoveryRequested || opts.signal?.aborted || recoveries >= maxAutoRecoveries) {
+        return;
+      }
+      recoveryRequested = true;
+      recoveries += 1;
+      console.warn(
+        `  CDN slow (${Math.round(opts.lowSpeedThresholdBytesPerSecond ?? DEFAULT_LOW_SPEED_THRESHOLD)} B/s); reconnecting with resume...`
+      );
+      recoveryPromise = dl.cancel();
+      void recoveryPromise.catch(() => void 0);
+    };
+    const onProgress = (p) => {
+      const now = clock();
+      let speed = 0;
+      if (lastBytes === void 0 || lastTime === void 0) {
+        baselineBytes = p.downloadedBytes;
+        lastBytes = p.downloadedBytes;
+        lastTime = now;
+        downloadStartTime = now;
+      } else {
+        const elapsed = (now - lastTime) / 1e3;
+        if (elapsed > 0) {
+          speed = Math.max(0, (p.downloadedBytes - lastBytes) / elapsed);
+        }
+        lastBytes = p.downloadedBytes;
+        lastTime = now;
+      }
+      const elapsedSinceStart = downloadStartTime === void 0 ? 0 : Math.max(0, (now - downloadStartTime) / 1e3);
+      const averageSpeed = elapsedSinceStart > 0 ? Math.max(0, (p.downloadedBytes - baselineBytes) / elapsedSinceStart) : 0;
       opts.onProgress?.({
+        filePath: item.file.path,
         downloadedBytes: p.downloadedBytes,
-        speed: currentSpeed,
+        speed,
         averageSpeed
       });
+      if (maxAutoRecoveries > recoveries && lowSpeedMonitor.update(speed, now)) {
+        requestRecovery();
+      }
+    };
+    const onLog = ({ level, message }) => {
+      if (level === "error") {
+        console.error(`  [transferx] ${message}`);
+      }
+    };
+    const onAbort = () => {
+      externalCancelPromise ??= dl.cancel();
+      void externalCancelPromise.catch(() => void 0);
+    };
+    dl.on("progress", onProgress);
+    dl.on("log", onLog);
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const session = await dl.start();
+      if (file.size !== void 0 && session.downloadedBytes !== file.size) {
+        throw new Error(
+          `Size mismatch for ${file.path}: expected ${file.size}, got ${session.downloadedBytes}`
+        );
+      }
+      return;
+    } catch (err) {
+      if (recoveryRequested) {
+        await recoveryPromise;
+        continue;
+      }
+      if (opts.signal?.aborted) {
+        await externalCancelPromise;
+      }
+      throw err;
+    } finally {
+      dl.off("progress", onProgress);
+      dl.off("log", onLog);
+      opts.signal?.removeEventListener("abort", onAbort);
     }
-  });
-  dl.on("log", ({ level, message }) => {
-    if (level === "error") {
-      console.error(`  [transferx] ${message}`);
-    }
-  });
-  if (opts.signal) {
-    opts.signal.addEventListener("abort", () => {
-      dl.cancel();
-    }, { once: true });
-  }
-  const session = await dl.start();
-  if (file.size !== void 0 && session.downloadedBytes !== file.size) {
-    throw new Error(
-      `Size mismatch for ${file.path}: expected ${file.size}, got ${session.downloadedBytes}`
-    );
   }
 }
 
@@ -663,7 +867,7 @@ async function executePlan(plan, adapter, repo, opts) {
   const result = { downloaded: 0, skipped: 0, failed: 0 };
   if (total === 0) return result;
   const rawThreads = opts.threads ?? 5;
-  const threads = Number.isFinite(rawThreads) && rawThreads >= 1 ? Math.floor(rawThreads) : 5;
+  const threads = normalizeDownloadThreads(rawThreads);
   const concurrency = Math.min(threads, total);
   for (let i = 0; i < total; i += concurrency) {
     if (opts.signal?.aborted) break;
@@ -672,6 +876,7 @@ async function executePlan(plan, adapter, repo, opts) {
       const index = i + batchIdx;
       opts.onFileStart?.(item, index, total);
       return (async () => {
+        let completionStatus = "failed";
         try {
           const url = adapter.downloadUrl(repo, item.file.path);
           let wasSkipped = false;
@@ -679,6 +884,7 @@ async function executePlan(plan, adapter, repo, opts) {
             const stats = await stat(item.targetPath);
             if (item.file.size !== void 0 && stats.size === item.file.size) {
               wasSkipped = true;
+              completionStatus = "skipped";
             }
           } catch {
           }
@@ -687,17 +893,21 @@ async function executePlan(plan, adapter, repo, opts) {
               signal: opts.signal,
               headers: opts.headers,
               onProgress: opts.onProgress,
-              concurrency: Math.min(opts.threads ?? 16, 32)
+              concurrency: threads
             });
+            completionStatus = "downloaded";
           }
           result[wasSkipped ? "skipped" : "downloaded"]++;
         } catch (err) {
-          if (opts.signal?.aborted) return;
-          result.failed++;
-          const message = err instanceof Error ? err.message : String(err);
-          console.error(`Failed to download ${item.file.path}: ${message}`);
+          const cancelled = opts.signal?.aborted === true;
+          completionStatus = cancelled ? "cancelled" : "failed";
+          if (!cancelled) {
+            result.failed++;
+            const message = err instanceof Error ? err.message : String(err);
+            console.error(`Failed to download ${item.file.path}: ${message}`);
+          }
         } finally {
-          opts.onFileComplete?.(item, index, total);
+          opts.onFileComplete?.(item, index, total, completionStatus);
         }
       })();
     });
@@ -846,64 +1056,6 @@ function mergeConfig(file, cli) {
     merged.token = cli.token;
   }
   return merged;
-}
-var BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
-function formatBytes(bytes) {
-  if (bytes < 0) {
-    return `-${formatBytes(-bytes)}`;
-  }
-  if (bytes === 0) {
-    return "0 B";
-  }
-  const exponent = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    BYTE_UNITS.length - 1
-  );
-  const value = bytes / 1024 ** exponent;
-  const unit = BYTE_UNITS[exponent];
-  if (exponent === 0) {
-    return `${bytes} ${unit}`;
-  }
-  return `${value.toFixed(2)} ${unit}`;
-}
-function formatDuration(ms) {
-  if (ms < 0) {
-    return `-${formatDuration(-ms)}`;
-  }
-  if (ms === 0) {
-    return "0ms";
-  }
-  const parts = [];
-  const totalSeconds = Math.floor(ms / 1e3);
-  const remainingMs = ms % 1e3;
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor(totalSeconds % 3600 / 60);
-  const seconds = totalSeconds % 60;
-  if (hours > 0) {
-    parts.push(`${hours}h`);
-  }
-  if (minutes > 0) {
-    parts.push(`${minutes}m`);
-  }
-  if (seconds > 0) {
-    parts.push(`${seconds}s`);
-  }
-  if (parts.length === 0 || parts.length === 1 && parts[0] === "0s") {
-    return `${remainingMs}ms`;
-  }
-  return parts.join(" ");
-}
-var DEFAULT_MAX_LEN = 60;
-function truncatePath(p, maxLen = DEFAULT_MAX_LEN) {
-  if (p.length <= maxLen) {
-    return p;
-  }
-  const available = maxLen - 1;
-  const tailLen = Math.min(available, Math.floor(available * 0.7));
-  const headLen = available - tailLen;
-  const head = p.slice(0, headLen);
-  const tail = p.slice(p.length - tailLen);
-  return `${head}\u2026${tail}`;
 }
 
 // node_modules/balanced-match/dist/esm/index.js
@@ -2790,6 +2942,6 @@ function buildFilter(opts) {
   };
 }
 
-export { RepoType, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, chooseBest, createCompatLinks, executePlan, formatBytes, formatDuration, getAdapter, loadConfig, mergeConfig, probeAll, probeSource, resolveOutputDir, resolveToken, truncatePath };
+export { DEFAULT_RESUME_STORE_DIR, DownloadProgressAggregator, LowSpeedMonitor, RepoType, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, chooseBest, createCompatLinks, downloadFile, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, loadConfig, mergeConfig, normalizeDownloadThreads, probeAll, probeSource, resolveOutputDir, resolveToken, truncatePath };
 //# sourceMappingURL=index.js.map
 //# sourceMappingURL=index.js.map

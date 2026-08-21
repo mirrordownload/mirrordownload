@@ -260,6 +260,54 @@ declare function chooseBest(results: ProbeResult[]): SourceKind;
  */
 declare function resolveToken(source: SourceKind, cliToken?: string): string | undefined;
 
+type DownloadCompletionStatus = 'downloaded' | 'skipped' | 'failed' | 'cancelled';
+interface DownloadProgressInfo {
+    /** Remote path identifying the file that emitted this sample. */
+    filePath: string;
+    downloadedBytes: number;
+    speed: number;
+    averageSpeed: number;
+}
+type ProgressSample = Omit<DownloadProgressInfo, 'filePath'>;
+interface AggregatedProgress {
+    downloadedBytes: number;
+    speed: number;
+    averageSpeed: number;
+    percent: number | null;
+    etaSeconds: number | null;
+}
+/**
+ * Tracks one progress snapshot per active file and exposes plan-wide totals.
+ */
+declare class DownloadProgressAggregator {
+    private readonly totalBytes;
+    private readonly startTime;
+    private readonly files;
+    private readonly completedFiles;
+    private completedBytes;
+    constructor(totalBytes: number, startTime?: number);
+    update(fileId: string, sample: ProgressSample, now?: number): AggregatedProgress;
+    complete(fileId: string, fileBytes: number, status: DownloadCompletionStatus): AggregatedProgress;
+    snapshot(now?: number): AggregatedProgress;
+}
+interface LowSpeedMonitorOptions {
+    thresholdBytesPerSecond?: number;
+    durationMs?: number;
+}
+/** Detects a continuous low-throughput window without relying on wall-clock time. */
+declare class LowSpeedMonitor {
+    private belowSince;
+    private triggered;
+    private readonly thresholdBytesPerSecond;
+    private readonly durationMs;
+    constructor(opts?: LowSpeedMonitorOptions);
+    update(speedBytesPerSecond: number, now?: number): boolean;
+    reset(): void;
+}
+declare function formatDownloadPlanSummary(fileCount: number, totalBytes: number, outputDir: string): string;
+/** Put the CLI and transfer worker on the same safe positive thread count. */
+declare function normalizeDownloadThreads(raw: number | undefined, fallback?: number): number;
+
 /**
  * Single-file download worker — powered by @transferx/downloader.
  *
@@ -267,11 +315,26 @@ declare function resolveToken(source: SourceKind, cliToken?: string): string | u
  * adaptive concurrency, and crash-safe session persistence.
  */
 
-interface DownloadProgressInfo {
-    downloadedBytes: number;
-    speed: number;
-    averageSpeed: number;
+declare const DEFAULT_RESUME_STORE_DIR = ".transferx-downloads";
+interface DownloadFileOptions {
+    signal?: AbortSignal;
+    headers?: Record<string, string>;
+    onProgress?: (info: DownloadProgressInfo) => void;
+    concurrency?: number;
+    lowSpeedThresholdBytesPerSecond?: number;
+    lowSpeedDurationMs?: number;
+    maxAutoRecoveries?: number;
+    now?: () => number;
+    storeDir?: string;
 }
+/**
+ * Download a single file using @transferx/downloader.
+ *
+ * A sustained low-throughput window cancels the current task so TransferX
+ * persists its session, then creates a new task that resumes from that
+ * session. A DownloadTask is never started twice.
+ */
+declare function downloadFile(item: DownloadPlanItem, url: string, opts: DownloadFileOptions): Promise<void>;
 
 /**
  * Download orchestrator — powered by @transferx/downloader.
@@ -294,7 +357,7 @@ interface ExecutePlanOptions {
     signal?: AbortSignal;
     headers?: Record<string, string>;
     onFileStart?: (item: DownloadPlanItem, index: number, total: number) => void;
-    onFileComplete?: (item: DownloadPlanItem, index: number, total: number) => void;
+    onFileComplete?: (item: DownloadPlanItem, index: number, total: number, status: DownloadCompletionStatus) => void;
     onProgress?: (info: DownloadProgressInfo) => void;
 }
 interface ExecutePlanResult {
@@ -481,4 +544,4 @@ interface FilterOptions {
  */
 declare function buildFilter(opts: FilterOptions): (file: RemoteFile) => boolean;
 
-export { type DownloadPlanItem, type MirrorConfig, type ProbeOptions, type ProbeResult, type PullOptions, type RemoteFile, RepoType, type ResolvedRepo, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, chooseBest, createCompatLinks, executePlan, formatBytes, formatDuration, getAdapter, loadConfig, mergeConfig, probeAll, probeSource, resolveOutputDir, resolveToken, truncatePath };
+export { type AggregatedProgress, DEFAULT_RESUME_STORE_DIR, type DownloadCompletionStatus, type DownloadPlanItem, DownloadProgressAggregator, type DownloadProgressInfo, LowSpeedMonitor, type LowSpeedMonitorOptions, type MirrorConfig, type ProbeOptions, type ProbeResult, type ProgressSample, type PullOptions, type RemoteFile, RepoType, type ResolvedRepo, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, chooseBest, createCompatLinks, downloadFile, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, loadConfig, mergeConfig, normalizeDownloadThreads, probeAll, probeSource, resolveOutputDir, resolveToken, truncatePath };

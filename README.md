@@ -223,7 +223,7 @@ Mirror Downloader 内置 MCP Server，可以与 Claude Desktop 等 AI 助手集�
 下载模型或数据集仓库。
 
 ```
-mirrordl pull [options] <repoId>
+mirrordl pull [options] [repoId]
 ```
 
 | 参数 | 说明 |
@@ -240,6 +240,7 @@ mirrordl pull [options] <repoId>
 | `--link <target>` | 缓存符号链接：hf / modelscope / all |
 | `--hf-token <token>` | HuggingFace Token |
 | `--modelscope-token <token>` | ModelScope Token |
+| `--token <string>` | 私有仓库认证 Token |
 | `--no-symlinks` | 跳过创建缓存兼容链接 |
 | `--comfyui <root>` | ComfyUI 根目录（自动分类模型） |
 | `--lmstudio [root]` | LM Studio 模式（默认 `~/.lmstudio/models`） |
@@ -255,8 +256,22 @@ mirrordl pull [options] <repoId>
 查询模型信息和量化版本。
 
 ```
-mirrordl find <repoId>
+mirrordl find [options] [repoId]
 ```
+
+| 参数 | 说明 |
+|------|------|
+| `-m, --model <MODEL_ID>` | 模型仓库 ID |
+| `-d, --dataset <DATASET_ID>` | 数据集仓库 ID |
+| `--repo-type <type>` | 仓库类型：model 或 dataset |
+| `--revision <rev>` | 指定 revision / 分支 / tag |
+| `--hf-token <token>` | HuggingFace Token |
+| `--modelscope-token <token>` | ModelScope Token |
+| `--json` | 以 JSON 输出 |
+| `--token <string>` | 私有仓库认证 Token |
+| `-s, --source <kind>` | 下载源：hf / hf-mirror / modelscope |
+| `--proxy <url>` | HTTP/HTTPS 代理 |
+| `-h, --help` | 帮助 |
 
 ### `mirrordl probe`
 
@@ -266,9 +281,17 @@ mirrordl find <repoId>
 mirrordl probe [options]
 ```
 
+| 参数 | 说明 |
+|------|------|
+| `--timeout <ms>` | 每个探测请求的超时时间，默认 5000ms |
+| `--token <string>` | 私有仓库认证 Token |
+| `-s, --source <kind>` | 仅探测指定下载源 |
+| `--proxy <url>` | HTTP/HTTPS 代理 |
+| `-h, --help` | 帮助 |
+
 ### `mirrordl mcp`
 
-启动 MCP stdio Server（供 MCP 客户端调用）。
+启动 MCP stdio Server（供 MCP 客户端调用）。使用 `mirrordl --help` 查看全部命令；分别执行 `mirrordl <command> --help` 查看该命令的完整选项。
 
 ### MCP 工具
 

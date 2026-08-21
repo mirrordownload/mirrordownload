@@ -29,6 +29,21 @@ export { resolveToken } from './net/auth.js'
 
 // --- Transfer ---
 export { buildPlan, executePlan } from './transfer/orchestrator.js'
+export { downloadFile } from './transfer/worker.js'
+export { DEFAULT_RESUME_STORE_DIR } from './transfer/worker.js'
+export {
+  DownloadProgressAggregator,
+  LowSpeedMonitor,
+  normalizeDownloadThreads,
+  formatDownloadPlanSummary,
+} from './transfer/progress.js'
+export type {
+  AggregatedProgress,
+  DownloadCompletionStatus,
+  DownloadProgressInfo,
+  LowSpeedMonitorOptions,
+  ProgressSample,
+} from './transfer/progress.js'
 
 // --- Store ---
 export { resolveOutputDir } from './store/paths.js'

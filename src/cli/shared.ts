@@ -27,13 +27,27 @@ import { RepoType, SourceKind } from '../lib/types.js';
  * @param cmd - The commander Command to decorate.
  * @returns   - The same Command (for chaining).
  */
-export function addCommonOptions(cmd: Command): Command {
-  return cmd
+export interface CommonOptionConfig {
+  /** Add options that only make sense for download commands. */
+  download?: boolean;
+}
+
+export function addCommonOptions(
+  cmd: Command,
+  config: CommonOptionConfig = { download: true },
+): Command {
+  const withCommon = cmd
     .option('--token <string>', 'authentication token for private repos')
     .option('-s, --source <kind>', 'upstream source (hf, hf-mirror, modelscope)')
-    .option('-t, --threads <n>', 'number of concurrent download threads', parseInt)
-    .option('-o, --output <dir>', 'local output directory')
     .option('--proxy <url>', 'HTTP/HTTPS proxy URL (e.g. http://127.0.0.1:7890)');
+
+  if (config.download !== false) {
+    withCommon
+      .option('-t, --threads <n>', 'number of concurrent download threads', parseInt)
+      .option('-o, --output <dir>', 'local output directory');
+  }
+
+  return withCommon;
 }
 
 // ---------------------------------------------------------------------------

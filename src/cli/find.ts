@@ -38,6 +38,7 @@ export function findCommand(): Command {
       .option('--hf-token <token>', 'Hugging Face authentication token')
       .option('--modelscope-token <token>', 'ModelScope authentication token')
       .option('--json', 'output as JSON'),
+    { download: false },
   );
 
   cmd.action(async (repoId: string | undefined, opts) => {
