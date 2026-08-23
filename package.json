@@ -22,7 +22,7 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/**/*.test.js",
+    "test": "node --test",
     "prepublishOnly": "npm run build",
     "mcp": "node dist/mcp.js"
   },
