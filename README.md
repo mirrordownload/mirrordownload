@@ -1,6 +1,8 @@
 # Mirror Downloader
 
 > **国内 AI 模型下载的终极工具** —— 内置镜像源 + 动态连接管理，CDN 波动也能把速度拉满
+>
+> **支持 MCP：** 不想记命令？把 Mirror Downloader 接入 Claude Desktop 等 AI 客户端，直接告诉 AI“帮我下载这个模型”，AI 就能调用工具完成源探测、文件筛选和断点续传下载。
 
 ---
 
@@ -41,6 +43,7 @@ Mirror Downloader 是一款专为国内用户打造的 AI 模型高速下载工�
 | 📦 **灵活文件筛选** | 精确路径、glob 模式、量化类型（GGUF 等）筛选 |
 | 🔗 **缓存兼容** | 自动创建符号链接，兼容 HF / ModelScope 缓存目录结构 |
 | 🤖 **MCP Server 集成** | 内置 MCP Server，Claude Desktop 等 AI 助手可直接调用 |
+| 💬 **AI 自然语言下载** | 配置一次 MCP 后，直接告诉 AI 要下载的模型，无需记忆命令和参数 |
 | 🔐 **认证支持** | HF Token、ModelScope Token、环境变量、配置文件 |
 | 🌐 **代理支持** | HTTP / HTTPS 代理，配合 Clash 等使用 |
 
@@ -111,7 +114,7 @@ mirrordl pull lmstudio-community/Llama-3-8B-GGUF --lmstudio --quant q4_k_m
 ## 项目状态
 
 - **状态**：开发中（核心功能已完成，处于持续迭代优化阶段）
-- **当前版本**：1.0.0
+- **当前版本**：1.0.1
 - **支持平台**：Windows / Linux / macOS（需要 Node.js ≥ 18）
 
 ---
@@ -199,9 +202,25 @@ threads = 4
 token = "hf_xxxxx"
 ```
 
-### MCP Server 集成
+### MCP：把下载工具交给 AI
 
-Mirror Downloader 内置 MCP Server，可以与 Claude Desktop 等 AI 助手集成：
+Mirror Downloader 原生支持 MCP（Model Context Protocol）。配置一次后，你可以把这个工具直接交给 Claude Desktop 等 AI 客户端，用自然语言完成下载，不需要记住 `pull`、`--source`、`--include` 等命令参数。
+
+例如，你可以直接对 AI 说：
+
+> 帮我从国内速度最快的源下载 `Qwen/Qwen2.5-7B-Instruct`，只下载 GGUF 的 `q4_k_m` 量化版本，保存到 `D:\Models`。
+
+AI 可以调用 Mirror Downloader 的 MCP 工具完成：
+
+- 探测 Hugging Face、HF Mirror、ModelScope 的可用性和延迟
+- 解析模型或数据集仓库并列出文件
+- 按文件名、glob 模式或量化类型筛选下载内容
+- 执行多文件并行、断点续传和低速自动恢复
+- 返回下载数量、总大小和输出目录
+
+#### Claude Desktop 配置
+
+将下面内容加入 Claude Desktop 的 MCP 配置文件：
 
 ```json
 {
@@ -213,6 +232,21 @@ Mirror Downloader 内置 MCP Server，可以与 Claude Desktop 等 AI 助手集�
   }
 }
 ```
+
+如果你已经全局安装了包，也可以直接使用：
+
+```json
+{
+  "mcpServers": {
+    "mirror-downloader": {
+      "command": "mirrordl",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+配置完成后重启 Claude Desktop，在对话中直接提出下载需求即可。需要私有仓库认证时，将 token 写入本机 `config.toml` 或通过客户端配置传入，不要把 token 写进公开文档或提交到 Git。
 
 ---
 
