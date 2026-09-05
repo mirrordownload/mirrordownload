@@ -1,5 +1,5 @@
 /**
- * Probe command for mirror-dl.
+ * Probe command for mirrordl.
  *
  * Probes all configured upstream sources, displays latency and availability
  * in a table, and recommends the best source for downloading.
@@ -42,7 +42,7 @@ function formatRow(result: ProbeResult, recommended: SourceKind): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Build the `mirror-dl probe` sub-command.
+ * Build the `mirrordl probe` sub-command.
  *
  * Probes all upstream sources (Hugging Face, HF Mirror, ModelScope) and
  * reports latency and availability. The recommended source is highlighted.
@@ -51,9 +51,9 @@ function formatRow(result: ProbeResult, recommended: SourceKind): string {
  *
  * @example
  * ```bash
- * mirror-dl probe
- * mirror-dl probe --source hf
- * mirror-dl probe --token hf_abc123
+ * mirrordl probe
+ * mirrordl probe --source hf
+ * mirrordl probe --token hf_abc123
  * ```
  */
 export function probeCommand(): Command {

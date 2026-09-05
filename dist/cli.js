@@ -173,7 +173,7 @@ var init_client = __esm({
 });
 function loadConfigFile() {
   if (cachedConfig !== null) return cachedConfig;
-  const configPath = join(homedir(), ".mirror-dl", "config.toml");
+  const configPath = join(homedir(), ".mirrordl", "config.toml");
   if (!existsSync(configPath)) {
     cachedConfig = {};
     return cachedConfig;
@@ -449,7 +449,7 @@ function mergeConfig(file, cli) {
 var APP_NAME, CONFIG_DIRS, CONFIG_FILE_NAMES;
 var init_config = __esm({
   "src/lib/config.ts"() {
-    APP_NAME = "mirror-dl";
+    APP_NAME = "mirrordl";
     CONFIG_DIRS = (() => {
       const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
       const platform = process.platform;
@@ -3293,9 +3293,9 @@ async function handleConfigRead(uri) {
     "",
     "## Configuration File Locations",
     "",
-    "- **Windows:** `%APPDATA%/mirror-dl/config.toml`",
-    "- **macOS:**   `~/Library/Application Support/mirror-dl/config.toml`",
-    "- **Linux:**   `~/.config/mirror-dl/config.toml`",
+    "- **Windows:** `%APPDATA%/mirrordl/config.toml`",
+    "- **macOS:**   `~/Library/Application Support/mirrordl/config.toml`",
+    "- **Linux:**   `~/.config/mirrordl/config.toml`",
     "",
     "## Token Resolution Order",
     "",
@@ -4261,7 +4261,7 @@ function getVersion() {
   return "0.0.0-dev";
 }
 var program = new Command();
-program.name("mirror-dl").description(
+program.name("mirrordl").description(
   "Intelligent multi-source downloader for model and dataset repositories"
 ).version(getVersion(), "-v, --version", "output the version number");
 program.addCommand(probeCommand());

@@ -1,5 +1,5 @@
 /**
- * Pull command for mirror-dl.
+ * Pull command for mirrordl.
  *
  * Resolves a repository from an upstream source, filters its file listing,
  * builds a download plan, and executes it. Supports dry-run, file filtering,
@@ -105,7 +105,7 @@ function createProgressDisplay(totalSize: number) {
 // ---------------------------------------------------------------------------
 
 /**
- * Build the `mirror-dl pull` sub-command.
+ * Build the `mirrordl pull` sub-command.
  *
  * This is the primary command for downloading a repository. It:
  *
@@ -121,11 +121,11 @@ function createProgressDisplay(totalSize: number) {
  *
  * @example
  * ```bash
- * mirror-dl pull meta-llama/Llama-2-7b --model
- * mirror-dl pull bigscience/bloom --source hf-mirror --threads 8
- * mirror-dl pull stabilityai/stable-diffusion --dry-run
- * mirror-dl pull org/repo --file config.json --file tokenizer.json
- * mirror-dl pull org/repo --include "*.json" --exclude "*.bin"
+ * mirrordl pull meta-llama/Llama-2-7b --model
+ * mirrordl pull bigscience/bloom --source hf-mirror --threads 8
+ * mirrordl pull stabilityai/stable-diffusion --dry-run
+ * mirrordl pull org/repo --file config.json --file tokenizer.json
+ * mirrordl pull org/repo --include "*.json" --exclude "*.bin"
  * ```
  */
 export function pullCommand(): Command {

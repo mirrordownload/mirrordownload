@@ -1,8 +1,8 @@
 /**
- * CLI entry point for mirror-dl.
+ * CLI entry point for mirrordl.
  *
  * Registers the `probe` and `pull` sub-commands, adds a `--version` flag,
- * and parses `process.argv`. Running `mirror-dl` with no sub-command shows
+ * and parses `process.argv`. Running `mirrordl` with no sub-command shows
  * the help text.
  */
 
@@ -50,7 +50,7 @@ function getVersion(): string {
 const program = new Command();
 
 program
-  .name('mirror-dl')
+  .name('mirrordl')
   .description(
     'Intelligent multi-source downloader for model and dataset repositories',
   )

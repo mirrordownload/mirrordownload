@@ -1,6 +1,6 @@
 {
   "name": "mirror-downloader",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "国内 AI 模型下载终极工具 —— 内置镜像源 + IDM 级自适应并发引擎，CDN 波动时动态新建连接，1000Mbps 带宽实测 500+ Mbps",
   "type": "module",
   "main": "./dist/index.js",

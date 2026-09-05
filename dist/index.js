@@ -130,7 +130,7 @@ var CONFIG_KEY_MAP = {
 var cachedConfig = null;
 function loadConfigFile() {
   if (cachedConfig !== null) return cachedConfig;
-  const configPath = join(homedir(), ".mirror-dl", "config.toml");
+  const configPath = join(homedir(), ".mirrordl", "config.toml");
   if (!existsSync(configPath)) {
     cachedConfig = {};
     return cachedConfig;
@@ -988,7 +988,7 @@ async function createCompatLinks(outputDir, repo, opts) {
     }
   }
 }
-var APP_NAME = "mirror-dl";
+var APP_NAME = "mirrordl";
 var CONFIG_DIRS = (() => {
   const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
   const platform = process.platform;

@@ -1,7 +1,7 @@
 /**
  * Cache compatibility symlinks for mirror-downloader.
  *
- * After files are downloaded into the mirror-dl cache layout, this module
+ * After files are downloaded into the mirrordl cache layout, this module
  * creates symlinks that mirror the directory conventions used by:
  *
  * - **Hugging Face Hub** (`~/.cache/hub/models--{org}--{repo}/snapshots/{rev}`)
@@ -113,7 +113,7 @@ export async function createOneLink(
  * HF Mirror uses the same layout as Hugging Face.
  *
  * Symlinks are created for every file in `repo.files`, pointing from the
- * native cache path to the actual file inside the mirror-dl output directory.
+ * native cache path to the actual file inside the mirrordl output directory.
  *
  * @param outputDir - The directory where files were downloaded.
  * @param repo      - The fully resolved repository.

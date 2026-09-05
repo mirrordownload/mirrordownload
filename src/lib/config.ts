@@ -15,7 +15,7 @@ import type { MirrorConfig, PullOptions, SourceKind } from './types.js';
 // Constants
 // ---------------------------------------------------------------------------
 
-const APP_NAME = 'mirror-dl';
+const APP_NAME = 'mirrordl';
 
 /** Base directory names to search for the config file (in order). */
 const CONFIG_DIRS: string[] = (() => {
@@ -111,9 +111,9 @@ function normalizeConfig(raw: Record<string, unknown>): MirrorConfig {
 /**
  * Load configuration from the platform config directory.
  *
- * Searches `~/.config/mirror-dl/config.toml` (Linux),
- * `~/Library/Application Support/mirror-dl/config.toml` (macOS), or
- * `%APPDATA%/mirror-dl/config.toml` (Windows).
+ * Searches `~/.config/mirrordl/config.toml` (Linux),
+ * `~/Library/Application Support/mirrordl/config.toml` (macOS), or
+ * `%APPDATA%/mirrordl/config.toml` (Windows).
  *
  * @returns The merged configuration, or a default empty config if no file is found.
  */

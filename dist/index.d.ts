@@ -256,7 +256,7 @@ declare function chooseBest(results: ProbeResult[]): SourceKind;
  * Resolves a token for the given source, checking:
  * 1. CLI argument (explicit)
  * 2. Environment variables
- * 3. Config file (~/.mirror-dl/config.toml)
+ * 3. Config file (~/.mirrordl/config.toml)
  */
 declare function resolveToken(source: SourceKind, cliToken?: string): string | undefined;
 
@@ -406,7 +406,7 @@ declare function resolveOutputDir(repoId: string, source: SourceKind, output?: s
 /**
  * Cache compatibility symlinks for mirror-downloader.
  *
- * After files are downloaded into the mirror-dl cache layout, this module
+ * After files are downloaded into the mirrordl cache layout, this module
  * creates symlinks that mirror the directory conventions used by:
  *
  * - **Hugging Face Hub** (`~/.cache/hub/models--{org}--{repo}/snapshots/{rev}`)
@@ -424,7 +424,7 @@ declare function resolveOutputDir(repoId: string, source: SourceKind, output?: s
  * HF Mirror uses the same layout as Hugging Face.
  *
  * Symlinks are created for every file in `repo.files`, pointing from the
- * native cache path to the actual file inside the mirror-dl output directory.
+ * native cache path to the actual file inside the mirrordl output directory.
  *
  * @param outputDir - The directory where files were downloaded.
  * @param repo      - The fully resolved repository.
@@ -446,9 +446,9 @@ declare function createCompatLinks(outputDir: string, repo: ResolvedRepo, opts?:
 /**
  * Load configuration from the platform config directory.
  *
- * Searches `~/.config/mirror-dl/config.toml` (Linux),
- * `~/Library/Application Support/mirror-dl/config.toml` (macOS), or
- * `%APPDATA%/mirror-dl/config.toml` (Windows).
+ * Searches `~/.config/mirrordl/config.toml` (Linux),
+ * `~/Library/Application Support/mirrordl/config.toml` (macOS), or
+ * `%APPDATA%/mirrordl/config.toml` (Windows).
  *
  * @returns The merged configuration, or a default empty config if no file is found.
  */

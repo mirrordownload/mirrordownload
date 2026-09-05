@@ -52,12 +52,12 @@ export function getModelScopeCacheDir(): string {
 // ---------------------------------------------------------------------------
 
 /**
- * Return the platform-specific cache directory for mirror-dl itself.
+ * Return the platform-specific cache directory for mirrordl itself.
  *
- * @returns The absolute path to the mirror-dl cache directory.
+ * @returns The absolute path to the mirrordl cache directory.
  */
 export function getCacheDir(): string {
-  return path.join(os.homedir(), '.cache', 'mirror-dl');
+  return path.join(os.homedir(), '.cache', 'mirrordl');
 }
 
 // ---------------------------------------------------------------------------

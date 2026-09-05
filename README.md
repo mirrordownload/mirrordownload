@@ -114,7 +114,7 @@ mirrordl pull lmstudio-community/Llama-3-8B-GGUF --lmstudio --quant q4_k_m
 ## 项目状态
 
 - **状态**：开发中（核心功能已完成，处于持续迭代优化阶段）
-- **当前版本**：1.0.1
+- **当前版本**：1.0.3
 - **支持平台**：Windows / Linux / macOS（需要 Node.js ≥ 18）
 
 ---
@@ -187,9 +187,9 @@ mirrordl probe
 
 在以下位置创建 `config.toml`：
 
-- **Windows**: `%APPDATA%/mirror-dl/config.toml`
-- **Linux**: `~/.config/mirror-dl/config.toml`
-- **macOS**: `~/Library/Application Support/mirror-dl/config.toml`
+- **Windows**: `%APPDATA%/mirrordl/config.toml`
+- **Linux**: `~/.config/mirrordl/config.toml`
+- **macOS**: `~/Library/Application Support/mirrordl/config.toml`
 
 ```toml
 # 默认下载源

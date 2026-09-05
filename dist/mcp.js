@@ -123,7 +123,7 @@ var CONFIG_KEY_MAP = {
 var cachedConfig = null;
 function loadConfigFile() {
   if (cachedConfig !== null) return cachedConfig;
-  const configPath = join(homedir(), ".mirror-dl", "config.toml");
+  const configPath = join(homedir(), ".mirrordl", "config.toml");
   if (!existsSync(configPath)) {
     cachedConfig = {};
     return cachedConfig;
@@ -2434,7 +2434,7 @@ function formatBytes(bytes) {
   }
   return `${value.toFixed(2)} ${unit}`;
 }
-var APP_NAME = "mirror-dl";
+var APP_NAME = "mirrordl";
 var CONFIG_DIRS = (() => {
   const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
   const platform = process.platform;
@@ -2965,9 +2965,9 @@ async function handleConfigRead(uri) {
     "",
     "## Configuration File Locations",
     "",
-    "- **Windows:** `%APPDATA%/mirror-dl/config.toml`",
-    "- **macOS:**   `~/Library/Application Support/mirror-dl/config.toml`",
-    "- **Linux:**   `~/.config/mirror-dl/config.toml`",
+    "- **Windows:** `%APPDATA%/mirrordl/config.toml`",
+    "- **macOS:**   `~/Library/Application Support/mirrordl/config.toml`",
+    "- **Linux:**   `~/.config/mirrordl/config.toml`",
     "",
     "## Token Resolution Order",
     "",

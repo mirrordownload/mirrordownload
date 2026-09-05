@@ -14,6 +14,12 @@ function help(...args) {
   });
 }
 
+test('root help uses the published mirrordl command name', () => {
+  const output = help();
+  assert.match(output, /^Usage: mirrordl\b/);
+  assert.doesNotMatch(output, /mirror-dl/);
+});
+
 test('root help lists every supported command', () => {
   const output = help();
   for (const command of ['probe', 'pull', 'find', 'mcp']) {

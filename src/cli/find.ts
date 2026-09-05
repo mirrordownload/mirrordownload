@@ -1,5 +1,5 @@
 /**
- * Find command for mirror-dl.
+ * Find command for mirrordl.
  *
  * Queries repository information including available files, sizes, and quantization versions.
  */
@@ -17,7 +17,7 @@ import { RepoType } from '../lib/types.js';
 // ---------------------------------------------------------------------------
 
 /**
- * Build the `mirror-dl find` sub-command.
+ * Build the `mirrordl find` sub-command.
  *
  * Queries repository information including:
  * - Repository existence and basic info

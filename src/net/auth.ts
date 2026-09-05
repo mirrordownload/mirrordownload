@@ -7,7 +7,7 @@ import { SourceKind } from '../lib/types.js';
 /*                           Token resolution order                           */
 /*  1. CLI argument (explicit override)                                       */
 /*  2. Environment variable                                                   */
-/*  3. Config file (~/.mirror-dl/config.toml)                                */
+/*  3. Config file (~/.mirrordl/config.toml)                                */
 /* -------------------------------------------------------------------------- */
 
 interface TokenConfig {
@@ -32,7 +32,7 @@ let cachedConfig: TokenConfig | null = null;
 function loadConfigFile(): TokenConfig {
   if (cachedConfig !== null) return cachedConfig;
 
-  const configPath = join(homedir(), '.mirror-dl', 'config.toml');
+  const configPath = join(homedir(), '.mirrordl', 'config.toml');
   if (!existsSync(configPath)) {
     cachedConfig = {};
     return cachedConfig;
@@ -79,7 +79,7 @@ function loadConfigFile(): TokenConfig {
  * Resolves a token for the given source, checking:
  * 1. CLI argument (explicit)
  * 2. Environment variables
- * 3. Config file (~/.mirror-dl/config.toml)
+ * 3. Config file (~/.mirrordl/config.toml)
  */
 export function resolveToken(
   source: SourceKind,
