@@ -1,0 +1,44 @@
+name: npm auth mode compare
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/npm-check.yml'
+
+jobs:
+  with_oidc:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm install --global npm@latest
+      - name: whoami (id-token: write present)
+        continue-on-error: true
+        run: |
+          echo "OIDC request url set? ${ACTIONS_ID_TOKEN_REQUEST_URL:+YES}"
+          npm whoami 2>&1 | tail -5
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
+
+  without_oidc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm install --global npm@latest
+      - name: whoami (no id-token permission)
+        continue-on-error: true
+        run: |
+          echo "OIDC request url set? ${ACTIONS_ID_TOKEN_REQUEST_URL:+YES}"
+          npm whoami 2>&1 | tail -5
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
