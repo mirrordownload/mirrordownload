@@ -20,7 +20,6 @@ jobs:
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-          package-manager-cache: false
 
       # Granular tokens are the only supported kind since npm removed legacy
       # tokens in November 2025, and npm CLI must be modern enough to use them.
@@ -52,6 +51,8 @@ jobs:
             exit 1
           fi
           echo "Authenticated as: $(npm whoami)"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
 
       - name: Publish to npm
         run: npm publish --provenance --access public
