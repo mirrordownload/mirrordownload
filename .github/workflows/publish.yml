@@ -22,8 +22,9 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
-      # Trusted publishing needs npm >= 11.5.1.
-      - name: Upgrade npm for trusted publishing
+      # Granular tokens are the only supported kind since npm removed legacy
+      # tokens in November 2025, and npm CLI must be modern enough to use them.
+      - name: Upgrade npm
         run: npm install --global npm@latest
 
       - name: Install dependencies
@@ -38,10 +39,20 @@ jobs:
       - name: Build package
         run: npm run build
 
-      # OIDC trusted publishing is used automatically when this workflow is
-      # registered as a Trusted Publisher for the package on npmjs.com.
-      # The NODE_AUTH_TOKEN fallback exists only for the very first publish of a
-      # brand-new package name, which has no npmjs.com settings page yet.
+      # Fail fast with an actionable message. Without this the job spends ~40s
+      # on install/test/build and then dies with a misleading E404 from npm.
+      - name: Verify npm credentials
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::The NPM secret is empty. Add a granular access token with 'Read and write' package permissions."
+            exit 1
+          fi
+          if ! npm whoami > /dev/null 2>&1; then
+            echo "::error::The NPM secret was rejected (401). It has most likely expired: npm granular tokens carry a mandatory expiry date. Create a new token at https://www.npmjs.com/settings/~tokens and update the NPM repository secret."
+            exit 1
+          fi
+          echo "Authenticated as: $(npm whoami)"
+
       - name: Publish to npm
         run: npm publish --provenance --access public
         env:
