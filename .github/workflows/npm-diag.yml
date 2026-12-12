@@ -1,0 +1,31 @@
+name: npm token diagnostics
+
+# Temporary diagnostic workflow. Removed once the publish path is fixed.
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Who am I
+        run: npm whoami
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
+
+      - name: Token metadata (no secret values printed)
+        run: |
+          curl -sS \
+            -H "Authorization: Bearer $NODE_AUTH_TOKEN" \
+            -H "Accept: application/json" \
+            https://registry.npmjs.org/-/npm/v1/tokens \
+            | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s);console.log(JSON.stringify(j,null,2))}catch(e){console.log('RAW:',s.slice(0,2000))}})"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
+
+      - name: Package ownership check
+        run: |
+          echo "== mirror-downloader =="
+          npm view mirror-downloader name version maintainers --json || true
+          echo "== mirrordl =="
+          npm view mirrordl name version --json || echo "mirrordl: not found (name is free)"
