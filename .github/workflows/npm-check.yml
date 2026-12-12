@@ -19,7 +19,7 @@ jobs:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
       - run: npm install --global npm@latest
-      - name: whoami (id-token: write present)
+      - name: whoami with oidc enabled
         continue-on-error: true
         run: |
           echo "OIDC request url set? ${ACTIONS_ID_TOKEN_REQUEST_URL:+YES}"
@@ -35,7 +35,7 @@ jobs:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
       - run: npm install --global npm@latest
-      - name: whoami (no id-token permission)
+      - name: whoami without oidc
         continue-on-error: true
         run: |
           echo "OIDC request url set? ${ACTIONS_ID_TOKEN_REQUEST_URL:+YES}"
