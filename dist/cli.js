@@ -6,7 +6,7 @@ import os2, { homedir } from 'os';
 import chalk from 'chalk';
 import fs2, { stat, mkdir } from 'fs/promises';
 import toml from 'toml';
-import { DownloadTask, ResumeStore, DownloadEngine } from '@transferx/downloader';
+import { ResumeStore, DownloadTask, DownloadEngine } from '@transferx/downloader';
 import { createHash } from 'crypto';
 import { z } from 'zod';
 import { fileURLToPath } from 'url';
@@ -2410,14 +2410,14 @@ var init_filter = __esm({
 function formatDownloadPlanSummary(fileCount, totalBytes, outputDir) {
   return `Download: ${fileCount} files | ${formatBytes(totalBytes)} | ${outputDir}`;
 }
-function normalizeDownloadThreads(raw, fallback = 5) {
-  const safeFallback = Number.isFinite(fallback) && fallback >= 1 ? Math.floor(fallback) : 5;
+function normalizeDownloadThreads(raw, fallback = DEFAULT_PARALLEL_FILES) {
+  const safeFallback = Number.isFinite(fallback) && fallback >= 1 ? Math.floor(fallback) : DEFAULT_PARALLEL_FILES;
   if (raw === void 0 || !Number.isFinite(raw) || raw < 1) {
     return safeFallback;
   }
   return Math.floor(raw);
 }
-var DownloadProgressAggregator, LowSpeedMonitor;
+var DownloadProgressAggregator, LowSpeedMonitor, DEFAULT_PARALLEL_FILES;
 var init_progress = __esm({
   "src/transfer/progress.ts"() {
     init_format();
@@ -2493,6 +2493,7 @@ var init_progress = __esm({
         this.triggered = false;
       }
     };
+    DEFAULT_PARALLEL_FILES = 8;
   }
 });
 
@@ -3057,8 +3058,20 @@ var init_worker = __esm({
 var orchestrator_exports = {};
 __export(orchestrator_exports, {
   buildPlan: () => buildPlan,
-  executePlan: () => executePlan
+  executePlan: () => executePlan,
+  hasUnfinishedSession: () => hasUnfinishedSession
 });
+async function hasUnfinishedSession(storeDir, outputPath) {
+  try {
+    const store = new ResumeStore(storeDir);
+    const sessions = await store.listAll();
+    return sessions.some(
+      (s) => s.outputPath === outputPath && UNFINISHED_SESSION_STATES.has(s.status)
+    );
+  } catch {
+    return true;
+  }
+}
 async function buildPlan(repo, outputDir, filter2) {
   const items = [];
   for (const file of repo.files) {
@@ -3072,7 +3085,7 @@ async function executePlan(plan, adapter, repo, opts) {
   const total = plan.length;
   const result = { downloaded: 0, skipped: 0, failed: 0 };
   if (total === 0) return result;
-  const rawThreads = opts.threads ?? 5;
+  const rawThreads = opts.threads ?? DEFAULT_PARALLEL_FILES;
   const threads = normalizeDownloadThreads(rawThreads);
   const concurrency = Math.min(threads, total);
   for (let i = 0; i < total; i += concurrency) {
@@ -3089,8 +3102,14 @@ async function executePlan(plan, adapter, repo, opts) {
           try {
             const stats = await stat(item.targetPath);
             if (item.file.size !== void 0 && stats.size === item.file.size) {
-              wasSkipped = true;
-              completionStatus = "skipped";
+              const hasPartialSession = await hasUnfinishedSession(
+                opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
+                item.targetPath
+              );
+              if (!hasPartialSession) {
+                wasSkipped = true;
+                completionStatus = "skipped";
+              }
             }
           } catch {
           }
@@ -3099,7 +3118,9 @@ async function executePlan(plan, adapter, repo, opts) {
               signal: opts.signal,
               headers: opts.headers,
               onProgress: opts.onProgress,
-              concurrency: threads,
+              // Always saturate the per-file pool; `threads` only decides how
+              // many files run concurrently.
+              concurrency: MAX_SOCKETS_PER_FILE,
               storeDir: opts.storeDir,
               lowSpeedThresholdBytesPerSecond: opts.lowSpeedThresholdBytesPerSecond,
               lowSpeedDurationMs: opts.lowSpeedDurationMs,
@@ -3125,10 +3146,17 @@ async function executePlan(plan, adapter, repo, opts) {
   }
   return result;
 }
+var UNFINISHED_SESSION_STATES;
 var init_orchestrator = __esm({
   "src/transfer/orchestrator.ts"() {
     init_worker();
     init_progress();
+    UNFINISHED_SESSION_STATES = /* @__PURE__ */ new Set([
+      "running",
+      "paused",
+      "cancelled",
+      "failed"
+    ]);
   }
 });
 function resolveSource(args) {
@@ -3475,7 +3503,7 @@ function addCommonOptions(cmd, config = { download: true }) {
   if (config.download !== false) {
     withCommon.option(
       "-t, --threads <n>",
-      "concurrent download threads; also how many files download at once. Each file uses at most 8 parallel sockets, so values above 8 raise per-file throughput only up to that cap",
+      "how many files download at once (default 8, or the plan size if smaller). Each file always uses up to 8 parallel connections, so you normally do not need to touch this",
       parseInt
     ).option("-o, --output <dir>", "local output directory (defaults to the source cache)");
   }

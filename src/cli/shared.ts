@@ -49,9 +49,9 @@ export function addCommonOptions(
     withCommon
       .option(
         '-t, --threads <n>',
-        'concurrent download threads; also how many files download at once. ' +
-        'Each file uses at most 8 parallel sockets, so values above 8 raise ' +
-        'per-file throughput only up to that cap',
+        'how many files download at once (default 8, or the plan size if ' +
+        'smaller). Each file always uses up to 8 parallel connections, so you ' +
+        'normally do not need to touch this',
         parseInt,
       )
       .option('-o, --output <dir>', 'local output directory (defaults to the source cache)');

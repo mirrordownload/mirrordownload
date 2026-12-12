@@ -311,6 +311,12 @@ declare class LowSpeedMonitor {
     reset(): void;
 }
 declare function formatDownloadPlanSummary(fileCount: number, totalBytes: number, outputDir: string): string;
+/**
+ * Default number of files downloaded in parallel when the user gives no
+ * `--threads`. Chosen high enough that a typical multi-shard GGUF plan is fully
+ * parallel out of the box — performance should not require tuning.
+ */
+declare const DEFAULT_PARALLEL_FILES = 8;
 /** Put the CLI and transfer worker on the same safe positive thread count. */
 declare function normalizeDownloadThreads(raw: number | undefined, fallback?: number): number;
 
@@ -805,4 +811,4 @@ interface QuantSelectionResult {
  */
 declare function buildQuantSelection(repoFiles: readonly RemoteFile[], baseFilter: (file: RemoteFile) => boolean, quant: string | undefined): QuantSelectionResult;
 
-export { type AggregatedProgress, DEFAULT_RESUME_STORE_DIR, type DownloadCompletionStatus, type DownloadPlanItem, DownloadProgressAggregator, type DownloadProgressInfo, LowSpeedMonitor, type LowSpeedMonitorOptions, MAX_SOCKETS_PER_FILE, type MirrorConfig, type ProbeOptions, type ProbeResult, type ProgressSample, type PullOptions, QUANT_PRESETS, type QuantPreset, type QuantSelectionResult, type RemoteFile, RepoType, type ResolvedRepo, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, buildQuantSelection, chooseBest, chooseChunkSize, classifyModelFile, closePool, createCompatLinks, downloadFile, effectiveFileConcurrency, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, getCacheDir, getComfyuiModelDir, getHuggingFaceCacheDir, getLmstudioModelDir, getLmstudioModelsDir, getModelScopeCacheDir, isVisionCompanionFile, listQuantPresets, loadConfig, matchQuant, mergeConfig, normalizeDownloadThreads, printClassificationTable, probeAll, probeSource, resolveOutputDir, resolveToken, selectVisionCompanions, setProxy, truncatePath };
+export { type AggregatedProgress, DEFAULT_PARALLEL_FILES, DEFAULT_RESUME_STORE_DIR, type DownloadCompletionStatus, type DownloadPlanItem, DownloadProgressAggregator, type DownloadProgressInfo, LowSpeedMonitor, type LowSpeedMonitorOptions, MAX_SOCKETS_PER_FILE, type MirrorConfig, type ProbeOptions, type ProbeResult, type ProgressSample, type PullOptions, QUANT_PRESETS, type QuantPreset, type QuantSelectionResult, type RemoteFile, RepoType, type ResolvedRepo, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, buildQuantSelection, chooseBest, chooseChunkSize, classifyModelFile, closePool, createCompatLinks, downloadFile, effectiveFileConcurrency, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, getCacheDir, getComfyuiModelDir, getHuggingFaceCacheDir, getLmstudioModelDir, getLmstudioModelsDir, getModelScopeCacheDir, isVisionCompanionFile, listQuantPresets, loadConfig, matchQuant, mergeConfig, normalizeDownloadThreads, printClassificationTable, probeAll, probeSource, resolveOutputDir, resolveToken, selectVisionCompanions, setProxy, truncatePath };

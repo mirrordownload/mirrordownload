@@ -89,14 +89,16 @@ test('pull help ships copy-pasteable examples covering each download mode', () =
   }
 });
 
-test('threads help states the real per-file socket ceiling', () => {
+test('threads help states the real per-file socket behaviour and the default', () => {
   const output = help('pull');
 
-  // The engine opens at most 8 sockets per file. An agent that believes
-  // --threads 64 gives 64 sockets will mis-diagnose slow downloads.
+  // The bug this guards: --threads used to also cap each file's sockets, so a
+  // small value silently crippled throughput. The help must say what the flag
+  // really does and that the user does not need to tune it.
   assert.match(output, /--threads <n>/);
-  assert.match(output, /at most 8/);
-  assert.match(output, /socket/i);
+  assert.match(output, /how many files download at once/);
+  assert.match(output, /default 8/);
+  assert.match(output, /up to\s+8 parallel connections/);
 });
 
 test('mcp help explains how an MCP client is expected to launch it', () => {

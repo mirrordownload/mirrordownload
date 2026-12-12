@@ -36,6 +36,7 @@ export {
   DownloadProgressAggregator,
   LowSpeedMonitor,
   normalizeDownloadThreads,
+  DEFAULT_PARALLEL_FILES,
   formatDownloadPlanSummary,
 } from './transfer/progress.js'
 export type {

@@ -147,14 +147,21 @@ export function formatDownloadPlanSummary(
   return `Download: ${fileCount} files | ${formatBytes(totalBytes)} | ${outputDir}`;
 }
 
+/**
+ * Default number of files downloaded in parallel when the user gives no
+ * `--threads`. Chosen high enough that a typical multi-shard GGUF plan is fully
+ * parallel out of the box — performance should not require tuning.
+ */
+export const DEFAULT_PARALLEL_FILES = 8;
+
 /** Put the CLI and transfer worker on the same safe positive thread count. */
 export function normalizeDownloadThreads(
   raw: number | undefined,
-  fallback = 5,
+  fallback = DEFAULT_PARALLEL_FILES,
 ): number {
   const safeFallback = Number.isFinite(fallback) && fallback >= 1
     ? Math.floor(fallback)
-    : 5;
+    : DEFAULT_PARALLEL_FILES;
   if (raw === undefined || !Number.isFinite(raw) || raw < 1) {
     return safeFallback;
   }
