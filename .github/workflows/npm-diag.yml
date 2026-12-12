@@ -3,6 +3,10 @@ name: npm token diagnostics
 # Temporary diagnostic workflow. Removed once the publish path is fixed.
 on:
   workflow_dispatch:
+  push:
+    branches: [release/v1.0.2]
+    paths:
+      - '.github/workflows/npm-diag.yml'
 
 jobs:
   diagnose:
