@@ -12,8 +12,6 @@ jobs:
   diagnose:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -22,48 +20,34 @@ jobs:
       - name: Upgrade npm
         run: npm install --global npm@latest
 
-      # DECISIVE TEST (zero side effects):
-      # PUT an already existing version of the already owned package.
-      #   401      -> token not accepted at all (dead / revoked / expired)
-      #   403/409  -> token IS valid, it just cannot create the new name
-      - name: Decisive auth test against existing owned package
+      # DECISIVE, side-effect free:
+      # try to publish an ALREADY PUBLISHED version of the OWNED package.
+      #   E403 "cannot publish over" -> token is VALID, only new-name permissions differ
+      #   E401 / ENEEDAUTH          -> token is DEAD
+      - name: Publish already-published version of owned package
         continue-on-error: true
         run: |
-          CODE=$(curl -sS -o /tmp/existing.json -w '%{http_code}' \
-            -X PUT \
-            -H "Authorization: Bearer $NODE_AUTH_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d '{"_id":"mirror-downloader","name":"mirror-downloader"}' \
-            https://registry.npmjs.org/mirror-downloader)
-          echo "PUT owned-existing-package => HTTP $CODE"
-          head -c 500 /tmp/existing.json
-          echo
+          mkdir -p /tmp/probe && cd /tmp/probe
+          cat > package.json <<'JSON'
+          {"name":"mirror-downloader","version":"1.0.3","description":"probe","license":"MIT"}
+          JSON
+          npm publish 2>&1 | tee /tmp/publish-probe.log
+          echo "---- exit: ${PIPESTATUS[0]} ----"
+          grep -Eo 'E[0-9]{3}|ENEEDAUTH|E401|E403|EPUBLISHCONFLICT|EOTP' /tmp/publish-probe.log | sort -u
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
 
-      - name: Control new package name with auth
+      - name: Same probe using an explicitly bogus token
         continue-on-error: true
         run: |
-          CODE=$(curl -sS -o /tmp/new.json -w '%{http_code}' \
-            -X PUT \
-            -H "Authorization: Bearer $NODE_AUTH_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d '{"_id":"mirrordl","name":"mirrordl"}' \
-            https://registry.npmjs.org/mirrordl)
-          echo "PUT new-package-name => HTTP $CODE"
-          head -c 500 /tmp/new.json
-          echo
+          cd /tmp/probe
+          NODE_AUTH_TOKEN=npm_totally_invalid_token_for_control npm publish 2>&1 | tee /tmp/bogus.log
+          echo "---- control exit: ${PIPESTATUS[0]} ----"
+          grep -Eo 'E[0-9]{3}|ENEEDAUTH|E401|E403|EPUBLISHCONFLICT' /tmp/bogus.log | sort -u
+
+      - name: whoami with real token
+        continue-on-error: true
+        run: |
+          echo "whoami exit:"; npm whoami; echo "code=$?"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
-
-      - name: Control new package name without auth
-        continue-on-error: true
-        run: |
-          CODE=$(curl -sS -o /tmp/noauth.json -w '%{http_code}' \
-            -X PUT \
-            -H "Content-Type: application/json" \
-            -d '{"_id":"mirrordl","name":"mirrordl"}' \
-            https://registry.npmjs.org/mirrordl)
-          echo "PUT new-package-name WITHOUT auth => HTTP $CODE"
-          head -c 400 /tmp/noauth.json
-          echo
