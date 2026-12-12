@@ -54,7 +54,20 @@ program
   .description(
     'Intelligent multi-source downloader for model and dataset repositories',
   )
-  .version(getVersion(), '-v, --version', 'output the version number');
+  .version(getVersion(), '-v, --version', 'output the version number')
+  .addHelpText(
+    'after',
+    `
+Quick start:
+  $ mirrordl probe                                  # pick the fastest source
+  $ mirrordl find <repoId>                          # inspect files and quants
+  $ mirrordl pull <repoId> --lmstudio --quant q4_k_m
+
+Sources: Hugging Face, HF Mirror (hf-mirror.com), ModelScope.
+Downloads are chunked across parallel range requests with byte-level resume,
+and an interrupted run continues from where it stopped when re-run.
+`,
+  );
 
 // Register sub-commands
 program.addCommand(probeCommand());
@@ -66,6 +79,16 @@ program.addCommand(findCommand());
 program
   .command('mcp')
   .description('Run the MCP stdio server (for MCP clients)')
+  .addHelpText(
+    'after',
+    `
+Starts a Model Context Protocol server over stdio so an AI client can call
+mirrordl as a tool. Point the client at \`npx mirrordl mcp\` (or the global
+\`mirrordl mcp\`) and it gains tools to probe sources, list repository files,
+and pull models. The server stays in the foreground and talks JSON-RPC on
+stdin/stdout, so it is normally launched by the MCP client, not by hand.
+`,
+  )
   .action(async () => {
     const { startMcpServer } = await import('../mcp/server.js');
     await startMcpServer();

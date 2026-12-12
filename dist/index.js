@@ -726,7 +726,22 @@ function normalizeDownloadThreads(raw, fallback = 5) {
 // src/transfer/worker.ts
 var DEFAULT_LOW_SPEED_THRESHOLD = 100 * 1024;
 var DEFAULT_LOW_SPEED_DURATION_MS = 6e4;
+var DEFAULT_TIMEOUT_MS2 = 12e4;
+var DEFAULT_CHUNK_SIZE = 32 * 1024 * 1024;
+var MIN_SUSTAINED_BYTES_PER_SECOND = 64 * 1024;
 var DEFAULT_RESUME_STORE_DIR = ".transferx-downloads";
+var MAX_SOCKETS_PER_FILE = 8;
+var MIN_CHUNK_SIZE = 1 * 1024 * 1024;
+function effectiveFileConcurrency(threads) {
+  const requested = normalizeDownloadThreads(threads, MAX_SOCKETS_PER_FILE);
+  return Math.max(1, Math.min(requested, MAX_SOCKETS_PER_FILE));
+}
+function chooseChunkSize(timeoutMs) {
+  const seconds = Math.max(1, timeoutMs / 1e3);
+  const byBudget = Math.floor(MIN_SUSTAINED_BYTES_PER_SECOND * seconds);
+  const clamped = Math.max(MIN_CHUNK_SIZE, Math.min(DEFAULT_CHUNK_SIZE, byBudget));
+  return Math.max(MIN_CHUNK_SIZE, Math.floor(clamped / MIN_CHUNK_SIZE) * MIN_CHUNK_SIZE);
+}
 function deriveSessionId(url, outputPath) {
   return createHash("sha256").update(`${url}\0${outputPath}`).digest("hex").slice(0, 16);
 }
@@ -760,22 +775,25 @@ async function migrateSessionForNewUrl(storeDir, newUrl, outputPath) {
   await store.delete(match2.id);
 }
 function createEngine(opts) {
-  const initialConcurrency = Math.min(
-    normalizeDownloadThreads(opts.concurrency, 16),
-    64
-  );
+  const initialConcurrency = effectiveFileConcurrency(opts.concurrency);
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS2;
   return new DownloadEngine({
     storeDir: opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
     config: {
       concurrency: {
         initial: initialConcurrency,
-        min: Math.min(initialConcurrency, 8),
-        max: Math.max(64, initialConcurrency),
+        // Ceiling is real socket capacity: letting the scheduler climb past it
+        // only deepens the queue that chunks wait in while their per-chunk
+        // timeout drains. Floor stays at 1 so error-rate scale-down still works.
+        min: 1,
+        max: MAX_SOCKETS_PER_FILE,
         adaptive: true
       },
-      chunkSize: 32 * 1024 * 1024,
+      // Size chunks against the timeout instead of assuming a fast link; a slow
+      // CDN must produce smaller chunks, not an aborted download.
+      chunkSize: chooseChunkSize(timeoutMs),
       progressIntervalMs: 200,
-      timeoutMs: 12e4,
+      timeoutMs,
       retry: {
         maxAttempts: 5,
         baseDelayMs: 500,
@@ -885,13 +903,23 @@ async function downloadFile(item, url, opts) {
       if (opts.signal?.aborted) {
         await externalCancelPromise;
       }
-      throw err;
+      throw normalizeTransferError(err, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS2);
     } finally {
       dl.off("progress", onProgress);
       dl.off("log", onLog);
       opts.signal?.removeEventListener("abort", onAbort);
     }
   }
+}
+function normalizeTransferError(err, timeoutMs) {
+  if (!(err instanceof Error)) return err;
+  const isAbortLike = err.name === "AbortError" || err.name === "TimeoutError" || /operation was aborted/i.test(err.message);
+  if (!isAbortLike) return err;
+  const annotated = new Error(
+    `Transfer aborted after the ${Math.round(timeoutMs / 1e3)}s per-chunk budget expired (${err.message}). A chunk that finishes queueing for a socket only to start transferring late will hit this; reduce --threads if it recurs.`
+  );
+  annotated.name = "TransferTimeoutError";
+  return annotated;
 }
 
 // src/transfer/orchestrator.ts
@@ -3406,6 +3434,6 @@ function buildQuantSelection(repoFiles, baseFilter, quant) {
   };
 }
 
-export { DEFAULT_RESUME_STORE_DIR, DownloadProgressAggregator, LowSpeedMonitor, QUANT_PRESETS, RepoType, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, buildQuantSelection, chooseBest, classifyModelFile, closePool, createCompatLinks, downloadFile, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, getCacheDir, getComfyuiModelDir, getHuggingFaceCacheDir, getLmstudioModelDir, getLmstudioModelsDir, getModelScopeCacheDir, isVisionCompanionFile, listQuantPresets, loadConfig, matchQuant, mergeConfig, normalizeDownloadThreads, printClassificationTable, probeAll, probeSource, resolveOutputDir, resolveToken, selectVisionCompanions, setProxy, truncatePath };
+export { DEFAULT_RESUME_STORE_DIR, DownloadProgressAggregator, LowSpeedMonitor, MAX_SOCKETS_PER_FILE, QUANT_PRESETS, RepoType, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, buildQuantSelection, chooseBest, chooseChunkSize, classifyModelFile, closePool, createCompatLinks, downloadFile, effectiveFileConcurrency, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, getCacheDir, getComfyuiModelDir, getHuggingFaceCacheDir, getLmstudioModelDir, getLmstudioModelsDir, getModelScopeCacheDir, isVisionCompanionFile, listQuantPresets, loadConfig, matchQuant, mergeConfig, normalizeDownloadThreads, printClassificationTable, probeAll, probeSource, resolveOutputDir, resolveToken, selectVisionCompanions, setProxy, truncatePath };
 //# sourceMappingURL=index.js.map
 //# sourceMappingURL=index.js.map

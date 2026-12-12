@@ -322,6 +322,46 @@ declare function normalizeDownloadThreads(raw: number | undefined, fallback?: nu
  */
 
 declare const DEFAULT_RESUME_STORE_DIR = ".transferx-downloads";
+/**
+ * Hard ceiling on sockets a single file download can actually use.
+ *
+ * `@transferx/downloader`'s PooledHttpClient clamps its undici.Pool to
+ * `Math.min(Math.max(1, connections), 8)` regardless of what the engine asks
+ * for, so eight is the real per-file ceiling — not 64.
+ *
+ * Asking for more than eight does not add sockets. It deepens the queue that
+ * chunks sit in, and a queued chunk is still burning its per-chunk timeout
+ * budget even though no bytes are moving. Keep dispatch at pool size so the
+ * queue stays shallow.
+ */
+declare const MAX_SOCKETS_PER_FILE = 8;
+/**
+ * Resolve the engine's initial concurrency for one file.
+ *
+ * Requested threads are honoured up to {@link MAX_SOCKETS_PER_FILE}; beyond
+ * that they are clamped so dispatch matches real pool capacity.
+ */
+declare function effectiveFileConcurrency(threads?: number): number;
+/**
+ * Choose a chunk size that cannot outlive its own timeout budget.
+ *
+ * The engine applies `timeoutMs` to each chunk's whole wall clock — queue wait
+ * plus transfer. That makes chunk size and timeout a fixed pair: a 32 MiB chunk
+ * needs a sustained 273 KiB/s per socket to finish inside 120s, and anything
+ * slower is guaranteed to abort no matter how many connections are open.
+ * Because a CDN can collapse to ~160 KiB/s per socket, a fixed 32 MiB/120s pair
+ * turns a temporary slowdown into a hard failure.
+ *
+ * Rather than only widening the timeout (which would let a genuinely stalled
+ * socket hang around for longer), scale the chunk down so the *floor*
+ * throughput a chunk tolerates stays low. The floor is held at
+ * {@link MIN_SUSTAINED_BYTES_PER_SECOND}, which is well under what even a badly
+ * degraded CDN delivers per socket.
+ *
+ * @param timeoutMs - Per-chunk budget in milliseconds.
+ * @returns           Chunk size in bytes, clamped to [1 MiB, 32 MiB].
+ */
+declare function chooseChunkSize(timeoutMs: number): number;
 interface DownloadFileOptions {
     signal?: AbortSignal;
     headers?: Record<string, string>;
@@ -332,6 +372,8 @@ interface DownloadFileOptions {
     maxAutoRecoveries?: number;
     now?: () => number;
     storeDir?: string;
+    /** Per-chunk transfer budget in ms (default 120s). */
+    timeoutMs?: number;
 }
 /**
  * Download a single file using @transferx/downloader.
@@ -763,4 +805,4 @@ interface QuantSelectionResult {
  */
 declare function buildQuantSelection(repoFiles: readonly RemoteFile[], baseFilter: (file: RemoteFile) => boolean, quant: string | undefined): QuantSelectionResult;
 
-export { type AggregatedProgress, DEFAULT_RESUME_STORE_DIR, type DownloadCompletionStatus, type DownloadPlanItem, DownloadProgressAggregator, type DownloadProgressInfo, LowSpeedMonitor, type LowSpeedMonitorOptions, type MirrorConfig, type ProbeOptions, type ProbeResult, type ProgressSample, type PullOptions, QUANT_PRESETS, type QuantPreset, type QuantSelectionResult, type RemoteFile, RepoType, type ResolvedRepo, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, buildQuantSelection, chooseBest, classifyModelFile, closePool, createCompatLinks, downloadFile, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, getCacheDir, getComfyuiModelDir, getHuggingFaceCacheDir, getLmstudioModelDir, getLmstudioModelsDir, getModelScopeCacheDir, isVisionCompanionFile, listQuantPresets, loadConfig, matchQuant, mergeConfig, normalizeDownloadThreads, printClassificationTable, probeAll, probeSource, resolveOutputDir, resolveToken, selectVisionCompanions, setProxy, truncatePath };
+export { type AggregatedProgress, DEFAULT_RESUME_STORE_DIR, type DownloadCompletionStatus, type DownloadPlanItem, DownloadProgressAggregator, type DownloadProgressInfo, LowSpeedMonitor, type LowSpeedMonitorOptions, MAX_SOCKETS_PER_FILE, type MirrorConfig, type ProbeOptions, type ProbeResult, type ProgressSample, type PullOptions, QUANT_PRESETS, type QuantPreset, type QuantSelectionResult, type RemoteFile, RepoType, type ResolvedRepo, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, buildQuantSelection, chooseBest, chooseChunkSize, classifyModelFile, closePool, createCompatLinks, downloadFile, effectiveFileConcurrency, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, getCacheDir, getComfyuiModelDir, getHuggingFaceCacheDir, getLmstudioModelDir, getLmstudioModelsDir, getModelScopeCacheDir, isVisionCompanionFile, listQuantPresets, loadConfig, matchQuant, mergeConfig, normalizeDownloadThreads, printClassificationTable, probeAll, probeSource, resolveOutputDir, resolveToken, selectVisionCompanions, setProxy, truncatePath };

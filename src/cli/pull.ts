@@ -148,7 +148,30 @@ export function pullCommand(): Command {
       .option('--comfyui <root>', 'ComfyUI root directory - auto-routes files to correct model subdirs')
       .option('--lmstudio [root]', 'LM Studio mode - downloads to ~/.lmstudio/models by default')
       .option('--dry-run', 'display the download plan without downloading'),
-  );
+  )
+    .addHelpText(
+      'after',
+      `
+Examples:
+  # Download to LM Studio (~/.lmstudio/models), newest recommended quant
+  $ mirrordl pull Qwen/Qwen2.5-VL-7B-Instruct-GGUF@q4_k_m --lmstudio --source hf-mirror
+
+  # Only list what a quant selection would pull, without downloading anything
+  $ mirrordl pull lmstudio-community/Llama-3-8B-GGUF --quant q8_0 --lmstudio --dry-run
+
+  # ComfyUI: files are routed into the correct model subdirectories automatically
+  $ mirrordl pull black-forest-labs/FLUX.1-dev --comfyui D:\\ComfyUI --include "*.safetensors"
+
+  # See which quantization tags a repository offers before choosing one
+  $ mirrordl pull --list-quant
+
+Notes:
+  - The repoId can carry a quant suffix (repo@q4_k_m); an explicit --quant wins.
+  - Multimodal (vision) models automatically include their companion mmproj file.
+  - Interrupted downloads resume from the byte level; just re-run the same command.
+  - Existing files whose size already matches are skipped, so re-running is safe.
+`
+    );
 
   cmd.action(async (repoId: string | undefined, opts) => {
     // ----- Handle --list-quant first (no repo ID needed) -------------------

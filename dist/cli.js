@@ -2848,6 +2848,16 @@ var init_paths = __esm({
     TRAVERSAL_RE = /\.\./g;
   }
 });
+function effectiveFileConcurrency(threads) {
+  const requested = normalizeDownloadThreads(threads, MAX_SOCKETS_PER_FILE);
+  return Math.max(1, Math.min(requested, MAX_SOCKETS_PER_FILE));
+}
+function chooseChunkSize(timeoutMs) {
+  const seconds = Math.max(1, timeoutMs / 1e3);
+  const byBudget = Math.floor(MIN_SUSTAINED_BYTES_PER_SECOND * seconds);
+  const clamped = Math.max(MIN_CHUNK_SIZE, Math.min(DEFAULT_CHUNK_SIZE, byBudget));
+  return Math.max(MIN_CHUNK_SIZE, Math.floor(clamped / MIN_CHUNK_SIZE) * MIN_CHUNK_SIZE);
+}
 function deriveSessionId(url, outputPath) {
   return createHash("sha256").update(`${url}\0${outputPath}`).digest("hex").slice(0, 16);
 }
@@ -2881,22 +2891,25 @@ async function migrateSessionForNewUrl(storeDir, newUrl, outputPath) {
   await store.delete(match2.id);
 }
 function createEngine(opts) {
-  const initialConcurrency = Math.min(
-    normalizeDownloadThreads(opts.concurrency, 16),
-    64
-  );
+  const initialConcurrency = effectiveFileConcurrency(opts.concurrency);
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS2;
   return new DownloadEngine({
     storeDir: opts.storeDir ?? DEFAULT_RESUME_STORE_DIR,
     config: {
       concurrency: {
         initial: initialConcurrency,
-        min: Math.min(initialConcurrency, 8),
-        max: Math.max(64, initialConcurrency),
+        // Ceiling is real socket capacity: letting the scheduler climb past it
+        // only deepens the queue that chunks wait in while their per-chunk
+        // timeout drains. Floor stays at 1 so error-rate scale-down still works.
+        min: 1,
+        max: MAX_SOCKETS_PER_FILE,
         adaptive: true
       },
-      chunkSize: 32 * 1024 * 1024,
+      // Size chunks against the timeout instead of assuming a fast link; a slow
+      // CDN must produce smaller chunks, not an aborted download.
+      chunkSize: chooseChunkSize(timeoutMs),
       progressIntervalMs: 200,
-      timeoutMs: 12e4,
+      timeoutMs,
       retry: {
         maxAttempts: 5,
         baseDelayMs: 500,
@@ -3006,7 +3019,7 @@ async function downloadFile(item, url, opts) {
       if (opts.signal?.aborted) {
         await externalCancelPromise;
       }
-      throw err;
+      throw normalizeTransferError(err, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS2);
     } finally {
       dl.off("progress", onProgress);
       dl.off("log", onLog);
@@ -3014,14 +3027,29 @@ async function downloadFile(item, url, opts) {
     }
   }
 }
-var DEFAULT_LOW_SPEED_THRESHOLD, DEFAULT_LOW_SPEED_DURATION_MS, DEFAULT_RESUME_STORE_DIR;
+function normalizeTransferError(err, timeoutMs) {
+  if (!(err instanceof Error)) return err;
+  const isAbortLike = err.name === "AbortError" || err.name === "TimeoutError" || /operation was aborted/i.test(err.message);
+  if (!isAbortLike) return err;
+  const annotated = new Error(
+    `Transfer aborted after the ${Math.round(timeoutMs / 1e3)}s per-chunk budget expired (${err.message}). A chunk that finishes queueing for a socket only to start transferring late will hit this; reduce --threads if it recurs.`
+  );
+  annotated.name = "TransferTimeoutError";
+  return annotated;
+}
+var DEFAULT_LOW_SPEED_THRESHOLD, DEFAULT_LOW_SPEED_DURATION_MS, DEFAULT_TIMEOUT_MS2, DEFAULT_CHUNK_SIZE, MIN_SUSTAINED_BYTES_PER_SECOND, DEFAULT_RESUME_STORE_DIR, MAX_SOCKETS_PER_FILE, MIN_CHUNK_SIZE;
 var init_worker = __esm({
   "src/transfer/worker.ts"() {
     init_client();
     init_progress();
     DEFAULT_LOW_SPEED_THRESHOLD = 100 * 1024;
     DEFAULT_LOW_SPEED_DURATION_MS = 6e4;
+    DEFAULT_TIMEOUT_MS2 = 12e4;
+    DEFAULT_CHUNK_SIZE = 32 * 1024 * 1024;
+    MIN_SUSTAINED_BYTES_PER_SECOND = 64 * 1024;
     DEFAULT_RESUME_STORE_DIR = ".transferx-downloads";
+    MAX_SOCKETS_PER_FILE = 8;
+    MIN_CHUNK_SIZE = 1 * 1024 * 1024;
   }
 });
 
@@ -3440,9 +3468,16 @@ init_types();
 // src/cli/shared.ts
 init_types();
 function addCommonOptions(cmd, config = { download: true }) {
-  const withCommon = cmd.option("--token <string>", "authentication token for private repos").option("-s, --source <kind>", "upstream source (hf, hf-mirror, modelscope)").option("--proxy <url>", "HTTP/HTTPS proxy URL (e.g. http://127.0.0.1:7890)");
+  const withCommon = cmd.option("--token <string>", "authentication token for private repos").option(
+    "-s, --source <kind>",
+    "upstream source: hf (huggingface.co), hf-mirror (hf-mirror.com) or modelscope; defaults to the fastest reachable source"
+  ).option("--proxy <url>", "HTTP/HTTPS proxy URL (e.g. http://127.0.0.1:7890)");
   if (config.download !== false) {
-    withCommon.option("-t, --threads <n>", "number of concurrent download threads", parseInt).option("-o, --output <dir>", "local output directory");
+    withCommon.option(
+      "-t, --threads <n>",
+      "concurrent download threads; also how many files download at once. Each file uses at most 8 parallel sockets, so values above 8 raise per-file throughput only up to that cap",
+      parseInt
+    ).option("-o, --output <dir>", "local output directory (defaults to the source cache)");
   }
   return withCommon;
 }
@@ -3934,6 +3969,28 @@ function createProgressDisplay(totalSize) {
 function pullCommand() {
   const cmd = addCommonOptions(
     new Command("pull").description("Download a model or dataset repository").argument("[repoId]", 'repository identifier, optionally with "@quant" suffix to select a quantization (e.g. meta-llama/Llama-2-7b or org/repo@q4_k_m)').option("-m, --model <MODEL_ID>", "model repository ID").option("-d, --dataset <DATASET_ID>", "dataset repository ID").option("--repo-type <type>", "repository type: model or dataset").option("--revision <rev>", "specific revision / branch / tag").option("-f, --file <path>", "exact file path to download (repeatable)", collectFiles, []).option("--include <pattern>", "glob pattern for files to include (repeatable)", collectArray, []).option("--exclude <pattern>", "glob pattern for files to exclude (repeatable)", collectArray, []).option("-q, --quant <type>", "download specific quantization version (e.g. q4_k_m, fp16, awq, gguf)").option("--list-quant", "list all available quantization presets").option("--link <target>", "cache symlink target: hf, modelscope, or all").option("--hf-token <token>", "Hugging Face authentication token").option("--modelscope-token <token>", "ModelScope authentication token").option("--no-symlinks", "skip creating cache compatibility symlinks").option("--comfyui <root>", "ComfyUI root directory - auto-routes files to correct model subdirs").option("--lmstudio [root]", "LM Studio mode - downloads to ~/.lmstudio/models by default").option("--dry-run", "display the download plan without downloading")
+  ).addHelpText(
+    "after",
+    `
+Examples:
+  # Download to LM Studio (~/.lmstudio/models), newest recommended quant
+  $ mirrordl pull Qwen/Qwen2.5-VL-7B-Instruct-GGUF@q4_k_m --lmstudio --source hf-mirror
+
+  # Only list what a quant selection would pull, without downloading anything
+  $ mirrordl pull lmstudio-community/Llama-3-8B-GGUF --quant q8_0 --lmstudio --dry-run
+
+  # ComfyUI: files are routed into the correct model subdirectories automatically
+  $ mirrordl pull black-forest-labs/FLUX.1-dev --comfyui D:\\ComfyUI --include "*.safetensors"
+
+  # See which quantization tags a repository offers before choosing one
+  $ mirrordl pull --list-quant
+
+Notes:
+  - The repoId can carry a quant suffix (repo@q4_k_m); an explicit --quant wins.
+  - Multimodal (vision) models automatically include their companion mmproj file.
+  - Interrupted downloads resume from the byte level; just re-run the same command.
+  - Existing files whose size already matches are skipped, so re-running is safe.
+`
   );
   cmd.action(async (repoId, opts) => {
     if (opts.listQuant) {
@@ -4327,11 +4384,32 @@ function getVersion() {
 var program = new Command();
 program.name("mirrordl").description(
   "Intelligent multi-source downloader for model and dataset repositories"
-).version(getVersion(), "-v, --version", "output the version number");
+).version(getVersion(), "-v, --version", "output the version number").addHelpText(
+  "after",
+  `
+Quick start:
+  $ mirrordl probe                                  # pick the fastest source
+  $ mirrordl find <repoId>                          # inspect files and quants
+  $ mirrordl pull <repoId> --lmstudio --quant q4_k_m
+
+Sources: Hugging Face, HF Mirror (hf-mirror.com), ModelScope.
+Downloads are chunked across parallel range requests with byte-level resume,
+and an interrupted run continues from where it stopped when re-run.
+`
+);
 program.addCommand(probeCommand());
 program.addCommand(pullCommand());
 program.addCommand(findCommand());
-program.command("mcp").description("Run the MCP stdio server (for MCP clients)").action(async () => {
+program.command("mcp").description("Run the MCP stdio server (for MCP clients)").addHelpText(
+  "after",
+  `
+Starts a Model Context Protocol server over stdio so an AI client can call
+mirrordl as a tool. Point the client at \`npx mirrordl mcp\` (or the global
+\`mirrordl mcp\`) and it gains tools to probe sources, list repository files,
+and pull models. The server stays in the foreground and talks JSON-RPC on
+stdin/stdout, so it is normally launched by the MCP client, not by hand.
+`
+).action(async () => {
   const { startMcpServer: startMcpServer2 } = await Promise.resolve().then(() => (init_server(), server_exports));
   await startMcpServer2();
 });

@@ -30,7 +30,7 @@ export { setProxy, closePool } from './net/client.js'
 
 // --- Transfer ---
 export { buildPlan, executePlan } from './transfer/orchestrator.js'
-export { downloadFile } from './transfer/worker.js'
+export { downloadFile, effectiveFileConcurrency, chooseChunkSize, MAX_SOCKETS_PER_FILE } from './transfer/worker.js'
 export { DEFAULT_RESUME_STORE_DIR } from './transfer/worker.js'
 export {
   DownloadProgressAggregator,

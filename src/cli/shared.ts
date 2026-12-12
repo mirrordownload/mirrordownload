@@ -38,13 +38,23 @@ export function addCommonOptions(
 ): Command {
   const withCommon = cmd
     .option('--token <string>', 'authentication token for private repos')
-    .option('-s, --source <kind>', 'upstream source (hf, hf-mirror, modelscope)')
+    .option(
+      '-s, --source <kind>',
+      'upstream source: hf (huggingface.co), hf-mirror (hf-mirror.com) or modelscope; ' +
+      'defaults to the fastest reachable source',
+    )
     .option('--proxy <url>', 'HTTP/HTTPS proxy URL (e.g. http://127.0.0.1:7890)');
 
   if (config.download !== false) {
     withCommon
-      .option('-t, --threads <n>', 'number of concurrent download threads', parseInt)
-      .option('-o, --output <dir>', 'local output directory');
+      .option(
+        '-t, --threads <n>',
+        'concurrent download threads; also how many files download at once. ' +
+        'Each file uses at most 8 parallel sockets, so values above 8 raise ' +
+        'per-file throughput only up to that cap',
+        parseInt,
+      )
+      .option('-o, --output <dir>', 'local output directory (defaults to the source cache)');
   }
 
   return withCommon;
