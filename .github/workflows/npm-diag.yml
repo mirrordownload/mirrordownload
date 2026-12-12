@@ -20,37 +20,53 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - name: Who am I
+        continue-on-error: true
         run: npm whoami
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
 
-      - name: Token list metadata (no secret values)
+      - name: Token list endpoint (auth-only, no secrets printed)
+        continue-on-error: true
         run: |
-          curl -sS -o /tmp/tokens.json -w "HTTP %{http_code}\n" \
+          curl -sS -o /tmp/tokens.json -w "GET tokens HTTP %{http_code}\n" \
             -H "Authorization: Bearer $NODE_AUTH_TOKEN" \
             -H "Accept: application/json" \
             https://registry.npmjs.org/-/npm/v1/tokens
-          node -e "const fs=require('fs');try{const j=JSON.parse(fs.readFileSync('/tmp/tokens.json','utf8'));console.log(JSON.stringify(j,null,2))}catch(e){console.log('RAW:',fs.readFileSync('/tmp/tokens.json','utf8').slice(0,1500))}"
+          head -c 1200 /tmp/tokens.json; echo
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
 
-      - name: Package ownership check
+      - name: Probe create permission on new name
+        continue-on-error: true
         run: |
-          echo "== mirror-downloader =="
-          npm view mirror-downloader name version maintainers --json || true
-          echo "== mirrordl =="
-          npm view mirrordl name version --json || echo "mirrordl: 404 -> name is free"
-
-      - name: Probe create-permission without publishing
-        run: |
-          echo "PUT a deliberately invalid payload: auth/scope errors show up before validation errors."
           code=$(curl -sS -o /tmp/put.json -w "%{http_code}" \
             -X PUT \
             -H "Authorization: Bearer $NODE_AUTH_TOKEN" \
             -H "Content-Type: application/json" \
             -d '{}' \
             https://registry.npmjs.org/mirrordl)
-          echo "HTTP $code"
-          cat /tmp/put.json
+          echo "PUT mirrordl HTTP $code"
+          head -c 1200 /tmp/put.json; echo
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
+
+      - name: Probe existing package (control)
+        continue-on-error: true
+        run: |
+          code=$(curl -sS -o /tmp/put2.json -w "%{http_code}" \
+            -X PUT \
+            -H "Authorization: Bearer $NODE_AUTH_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            https://registry.npmjs.org/mirror-downloader)
+          echo "PUT mirror-downloader HTTP $code"
+          head -c 1200 /tmp/put2.json; echo
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
+
+      - name: Public availability
+        run: |
+          echo "== mirror-downloader =="
+          npm view mirror-downloader name version --json || true
+          echo "== mirrordl =="
+          npm view mirrordl name version --json || echo "mirrordl: 404 -> free"
