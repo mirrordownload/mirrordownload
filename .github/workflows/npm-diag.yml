@@ -12,18 +12,25 @@ jobs:
   diagnose:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+
       - name: Who am I
         run: npm whoami
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
 
-      - name: Token metadata (no secret values printed)
+      - name: Token list metadata (no secret values)
         run: |
-          curl -sS \
+          curl -sS -o /tmp/tokens.json -w "HTTP %{http_code}\n" \
             -H "Authorization: Bearer $NODE_AUTH_TOKEN" \
             -H "Accept: application/json" \
-            https://registry.npmjs.org/-/npm/v1/tokens \
-            | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s);console.log(JSON.stringify(j,null,2))}catch(e){console.log('RAW:',s.slice(0,2000))}})"
+            https://registry.npmjs.org/-/npm/v1/tokens
+          node -e "const fs=require('fs');try{const j=JSON.parse(fs.readFileSync('/tmp/tokens.json','utf8'));console.log(JSON.stringify(j,null,2))}catch(e){console.log('RAW:',fs.readFileSync('/tmp/tokens.json','utf8').slice(0,1500))}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
 
@@ -32,4 +39,18 @@ jobs:
           echo "== mirror-downloader =="
           npm view mirror-downloader name version maintainers --json || true
           echo "== mirrordl =="
-          npm view mirrordl name version --json || echo "mirrordl: not found (name is free)"
+          npm view mirrordl name version --json || echo "mirrordl: 404 -> name is free"
+
+      - name: Probe create-permission without publishing
+        run: |
+          echo "PUT a deliberately invalid payload: auth/scope errors show up before validation errors."
+          code=$(curl -sS -o /tmp/put.json -w "%{http_code}" \
+            -X PUT \
+            -H "Authorization: Bearer $NODE_AUTH_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            https://registry.npmjs.org/mirrordl)
+          echo "HTTP $code"
+          cat /tmp/put.json
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
