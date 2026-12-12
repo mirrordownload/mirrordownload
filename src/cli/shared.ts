@@ -1,5 +1,5 @@
 /**
- * Shared CLI option definitions for mirror-downloader.
+ * Shared CLI option definitions for mirrordl.
  *
  * Provides reusable option helpers for the `probe` and `pull` commands,
  * and small parsers that convert raw CLI strings into typed enums.

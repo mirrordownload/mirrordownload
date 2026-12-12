@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { Pool } from 'undici';
+import { ProxyAgent, Pool } from 'undici';
 import { existsSync, readFileSync } from 'fs';
 import path2, { dirname, join } from 'path';
 import os, { homedir } from 'os';
@@ -29,8 +29,43 @@ var SourceLabel = {
 var DEFAULT_TIMEOUT_MS = 3e4;
 var DEFAULT_MAX_RETRIES = 3;
 var BACKOFF_BASE_MS = 500;
+var globalProxyUrl;
+var proxyAgent;
 var pools = /* @__PURE__ */ new Map();
+function setProxy(proxyUrl) {
+  globalProxyUrl = proxyUrl;
+  for (const pool of pools.values()) {
+    pool.close();
+  }
+  pools.clear();
+  closeProxyAgent();
+}
+function getProxy() {
+  return globalProxyUrl;
+}
+function proxyFetch(input, init) {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  return fetch(input, {
+    ...init,
+    dispatcher: getPool(url)
+  });
+}
+function closeProxyAgent() {
+  if (proxyAgent) {
+    proxyAgent.close();
+    proxyAgent = void 0;
+  }
+}
 function getPool(url) {
+  if (globalProxyUrl) {
+    if (!proxyAgent) {
+      proxyAgent = new ProxyAgent({
+        uri: globalProxyUrl,
+        connect: { timeout: 1e4 }
+      });
+    }
+    return proxyAgent;
+  }
   const origin = new URL(url).origin;
   let pool = pools.get(origin);
   if (!pool) {
@@ -116,6 +151,13 @@ async function headRequest(url, opts) {
     acceptRanges: ar === "bytes",
     contentType: ct ?? void 0
   };
+}
+function closePool() {
+  for (const pool of pools.values()) {
+    pool.close();
+  }
+  pools.clear();
+  closeProxyAgent();
 }
 var ENV_MAP = {
   ["hf" /* Hf */]: ["HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"],
@@ -215,7 +257,7 @@ var HuggingFaceAdapter = class {
     const rev = revision ?? "main";
     const resolvedToken = this.token ?? resolveToken("hf" /* Hf */);
     const apiPath = repoType === "model" /* Model */ ? `/api/models/${repoId}` : `/api/datasets/${repoId}`;
-    const url = `${this.baseUrl}${apiPath}`;
+    const url = `${this.baseUrl}${apiPath}?blobs=true`;
     const headers = {
       ...authHeaders(resolvedToken)
     };
@@ -741,7 +783,7 @@ function createEngine(opts) {
         jitterMs: 500
       },
       headers: opts.headers,
-      fetch: void 0
+      fetch: getProxy() ? proxyFetch : void 0
     }
   });
 }
@@ -893,7 +935,11 @@ async function executePlan(plan, adapter, repo, opts) {
               signal: opts.signal,
               headers: opts.headers,
               onProgress: opts.onProgress,
-              concurrency: threads
+              concurrency: threads,
+              storeDir: opts.storeDir,
+              lowSpeedThresholdBytesPerSecond: opts.lowSpeedThresholdBytesPerSecond,
+              lowSpeedDurationMs: opts.lowSpeedDurationMs,
+              maxAutoRecoveries: opts.maxAutoRecoveries
             });
             completionStatus = "downloaded";
           }
@@ -920,6 +966,9 @@ function getHuggingFaceCacheDir() {
 }
 function getModelScopeCacheDir() {
   return path2.join(os.homedir(), ".cache", "modelscope");
+}
+function getCacheDir() {
+  return path2.join(os.homedir(), ".cache", "mirrordl");
 }
 var UNSAFE_CHARS_RE = /[<>:"|?*\x00-\x1f]/g;
 var TRAVERSAL_RE = /\.\./g;
@@ -987,6 +1036,305 @@ async function createCompatLinks(outputDir, repo, opts) {
       await createOneLink(target, link);
     }
   }
+}
+var DEFAULT_SUBDIR = "checkpoints";
+var COMFYUI_DIRS = [
+  "checkpoints",
+  "clip",
+  "clip_vision",
+  "controlnet",
+  "diffusion_models",
+  "embeddings",
+  "loras",
+  "upscale_models",
+  "vae",
+  "vae_approx",
+  "hypernetworks",
+  "style_models",
+  "unet",
+  "text_encoders",
+  "gligen",
+  "photomaker",
+  "latent_upscale_models",
+  "configs",
+  "audio_encoders",
+  "background_removal",
+  "detection",
+  "diffusers",
+  "frame_interpolation",
+  "geometry_estimation",
+  "model_patches",
+  "optical_flow"
+];
+var FILENAME_RULES = [
+  // --- Config files (not weight files, but still useful to route) ----------
+  {
+    label: "*.yaml, *.json, *.toml, *.cfg",
+    subdir: "configs",
+    test: (n) => /\.(?:ya?ml|json|toml|cfg)$/i.test(n)
+  },
+  // --- LoRA / LyCORIS -----------------------------------------------------
+  {
+    label: "lora, lycoris",
+    subdir: "loras",
+    test: (n) => /lora|lycoris/i.test(n)
+  },
+  // --- ControlNet ---------------------------------------------------------
+  {
+    label: "controlnet",
+    subdir: "controlnet",
+    test: (n) => /controlnet/i.test(n)
+  },
+  // --- VAE (must check before generic patterns) ---------------------------
+  {
+    label: "vae_approx (VAE approximation)",
+    subdir: "vae_approx",
+    test: (n) => /vae.?approx/i.test(n)
+  },
+  {
+    label: "vae",
+    subdir: "vae",
+    test: (n) => /vae/i.test(n)
+  },
+  // --- Embeddings / Textual Inversion -------------------------------------
+  {
+    label: "embed, ti_, textual_inversion",
+    subdir: "embeddings",
+    test: (n) => /embed|ti_|textual.?inversion/i.test(n)
+  },
+  // --- Latent upscale (must be checked before generic "upscale") -----------
+  {
+    label: "latent upscale",
+    subdir: "latent_upscale_models",
+    test: (n) => /latent.*upscale|upscale.*latent/i.test(n)
+  },
+  // --- Upscale models -----------------------------------------------------
+  {
+    label: "upscale, esrgan, realesrgan, 4x, 2x",
+    subdir: "upscale_models",
+    test: (n) => /upscale|esrgan|realesrgan|4[xuup]|2[xuup]/i.test(n)
+  },
+  // --- Hypernetworks ------------------------------------------------------
+  {
+    label: "hypernetwork",
+    subdir: "hypernetworks",
+    test: (n) => /hypernetwork/i.test(n)
+  },
+  // --- Style models -------------------------------------------------------
+  {
+    label: "style + model",
+    subdir: "style_models",
+    test: (n) => /style.*model|style.*adapter/i.test(n)
+  },
+  // --- GLIGEN -------------------------------------------------------------
+  {
+    label: "gligen",
+    subdir: "gligen",
+    test: (n) => /gligen/i.test(n)
+  },
+  // --- PhotoMaker ---------------------------------------------------------
+  {
+    label: "photomaker",
+    subdir: "photomaker",
+    test: (n) => /photomaker/i.test(n)
+  },
+  // --- Diffusion models ---------------------------------------------------
+  {
+    label: "diffusion",
+    subdir: "diffusion_models",
+    test: (n) => /diffusion/i.test(n)
+  },
+  // --- UNet / DiT ---------------------------------------------------------
+  {
+    label: "unet, dit",
+    subdir: "unet",
+    test: (n) => /\bunet\b|dit/i.test(n)
+  },
+  // --- CLIP (vision-specific must come first) -----------------------------
+  {
+    label: "clip vision",
+    subdir: "clip_vision",
+    test: (n) => /clip.*vision|vision.*clip/i.test(n)
+  },
+  {
+    label: "clip",
+    subdir: "clip",
+    test: (n) => /clip/i.test(n)
+  },
+  // --- Text encoders ------------------------------------------------------
+  {
+    label: "t5, gemma, llama, text_encoder, textencoder",
+    subdir: "text_encoders",
+    test: (n) => /t5|gemma|llama|text.?encoder/i.test(n)
+  },
+  // --- Audio encoders -----------------------------------------------------
+  {
+    label: "audio",
+    subdir: "audio_encoders",
+    test: (n) => /audio/i.test(n)
+  },
+  // --- Background removal -------------------------------------------------
+  {
+    label: "bg, rembg, background",
+    subdir: "background_removal",
+    test: (n) => /\bbg\b|rembg|background.?remov/i.test(n)
+  },
+  // --- Detection (YOLO, SAM, segment) ------------------------------------
+  {
+    label: "detection, yolo, sam, segment",
+    subdir: "detection",
+    test: (n) => /detection|yolo|\bsam\b|segment/i.test(n)
+  },
+  // --- Frame interpolation ------------------------------------------------
+  {
+    label: "interpolation, rife, frame",
+    subdir: "frame_interpolation",
+    test: (n) => /interpol|rife|\bframe/i.test(n)
+  },
+  // --- Optical flow -------------------------------------------------------
+  {
+    label: "optical, flow",
+    subdir: "optical_flow",
+    test: (n) => /optical|(?<!\w)flow(?!\w)/i.test(n)
+  },
+  // --- Geometry estimation ------------------------------------------------
+  {
+    label: "geometry, depth, normal",
+    subdir: "geometry_estimation",
+    test: (n) => /geometry|depth|normal/i.test(n)
+  },
+  // --- Diffusers format ---------------------------------------------------
+  {
+    label: "diffusers",
+    subdir: "diffusers",
+    test: (n) => /diffusers/i.test(n)
+  },
+  // --- Model patches ------------------------------------------------------
+  {
+    label: "patch",
+    subdir: "model_patches",
+    test: (n) => /\bpatch/i.test(n)
+  },
+  // --- Well-known checkpoint name prefixes --------------------------------
+  {
+    label: "sd1*, sd2*, sdxl, sd3, flux, wuerstchen, pixart, ltx, hunyuan",
+    subdir: "checkpoints",
+    test: (n) => /^sd[123x]|^sdxl|^sd3|^flux|^wuerstchen|^pixart|^ltx|^hunyuan/i.test(n)
+  }
+];
+var REPO_PATH_RULES = [
+  { pattern: "split_files/text_encoders", subdir: "text_encoders" },
+  { pattern: "split_files/vae", subdir: "vae" },
+  { pattern: "split_files/unet", subdir: "diffusion_models" },
+  { pattern: "split_files/clip", subdir: "clip" }
+];
+function classifyModelFile(filename, repoPath) {
+  const basename = path2.basename(filename);
+  const nameLower = basename.toLowerCase();
+  for (const rule of FILENAME_RULES) {
+    if (rule.test(nameLower)) {
+      return rule.subdir;
+    }
+  }
+  if (repoPath) {
+    const normalisedPath = repoPath.replace(/\\/g, "/").toLowerCase();
+    for (const rule of REPO_PATH_RULES) {
+      if (normalisedPath.includes(rule.pattern)) {
+        return rule.subdir;
+      }
+    }
+  }
+  return DEFAULT_SUBDIR;
+}
+function getComfyuiModelDir(comfyuiRoot, subdir) {
+  return path2.join(comfyuiRoot, "models", subdir);
+}
+function printClassificationTable() {
+  const descriptions = {
+    checkpoints: "SD/SDXL/FLUX main model checkpoints (.safetensors, .ckpt)",
+    clip: "CLIP text encoders",
+    clip_vision: "CLIP vision encoders",
+    controlnet: "ControlNet models",
+    diffusion_models: "Diffusion model files (unet/dit variants)",
+    embeddings: "Textual Inversion embeddings",
+    loras: "LoRA adapter models",
+    upscale_models: "Upscale / ESRGAN models",
+    vae: "VAE models",
+    vae_approx: "VAE approximation models",
+    hypernetworks: "Hypernetwork models",
+    style_models: "Style adapter models",
+    unet: "UNet models",
+    text_encoders: "Text encoder models (Gemma, T5, Llama, etc.)",
+    gligen: "GLIGEN models",
+    photomaker: "PhotoMaker models",
+    latent_upscale_models: "Latent upscale models",
+    configs: "Config files (.yaml, .json, .toml, .cfg)",
+    audio_encoders: "Audio encoder models",
+    background_removal: "Background removal models",
+    detection: "Detection models (YOLO, SAM, etc.)",
+    diffusers: "Diffusers format models",
+    frame_interpolation: "Frame interpolation models",
+    geometry_estimation: "Geometry estimation models (depth, normal)",
+    model_patches: "Model patches",
+    optical_flow: "Optical flow models"
+  };
+  const keywords = {
+    checkpoints: "sd1, sd2, sdxl, sd3, flux, wuerstchen, pixart, ltx",
+    clip: "clip",
+    clip_vision: "clip + vision",
+    controlnet: "controlnet",
+    diffusion_models: "diffusion, split_files/unet",
+    embeddings: "embed, ti_, textual_inversion",
+    loras: "lora, lycoris",
+    upscale_models: "upscale, esrgan, realesrgan, 4x, 2x",
+    vae: "vae (not vae_approx), split_files/vae",
+    vae_approx: "vae_approx",
+    hypernetworks: "hypernetwork",
+    style_models: "style + model",
+    unet: "unet, dit",
+    text_encoders: "t5, gemma, llama, text_encoder, split_files/text_encoders",
+    gligen: "gligen",
+    photomaker: "photomaker",
+    latent_upscale_models: "latent + upscale",
+    configs: "*.yaml, *.json, *.toml, *.cfg",
+    audio_encoders: "audio",
+    background_removal: "bg, rembg, background",
+    detection: "detection, yolo, sam, segment",
+    diffusers: "diffusers",
+    frame_interpolation: "interpolation, rife, frame",
+    geometry_estimation: "geometry, depth, normal",
+    model_patches: "patch",
+    optical_flow: "optical, flow"
+  };
+  const header = "ComfyUI Model Directories";
+  const separator = "=".repeat(header.length);
+  const colDir = 24;
+  const colKeys = 50;
+  console.log("");
+  console.log(header);
+  console.log(separator);
+  console.log(
+    "Directory".padEnd(colDir) + "Keywords / Patterns".padEnd(colKeys) + "Description"
+  );
+  console.log("-".repeat(colDir + colKeys + 40));
+  for (const dir of COMFYUI_DIRS) {
+    const dirStr = dir.padEnd(colDir);
+    const keyStr = (keywords[dir] ?? "").padEnd(colKeys);
+    const desc = descriptions[dir] ?? "";
+    console.log(`${dirStr}${keyStr}${desc}`);
+  }
+  console.log("");
+}
+var LMSTUDIO_MODELS_DIR = path2.join(os.homedir(), ".lmstudio", "models");
+function getLmstudioModelsDir(root) {
+  if (root) {
+    return path2.join(root, "models");
+  }
+  return LMSTUDIO_MODELS_DIR;
+}
+function getLmstudioModelDir(repoId, root) {
+  const modelsDir = getLmstudioModelsDir(root);
+  return path2.join(modelsDir, repoId);
 }
 var APP_NAME = "mirrordl";
 var CONFIG_DIRS = (() => {
@@ -2162,11 +2510,11 @@ var qmarksTestNoExtDot = ([$0]) => {
   return (f) => f.length === len && f !== "." && f !== "..";
 };
 var defaultPlatform = typeof process === "object" && process ? typeof process.env === "object" && process.env && process.env.__MINIMATCH_TESTING_PLATFORM__ || process.platform : "posix";
-var path4 = {
+var path6 = {
   win32: { sep: "\\" },
   posix: { sep: "/" }
 };
-var sep = defaultPlatform === "win32" ? path4.win32.sep : path4.posix.sep;
+var sep = defaultPlatform === "win32" ? path6.win32.sep : path6.posix.sep;
 minimatch.sep = sep;
 var GLOBSTAR = /* @__PURE__ */ Symbol("globstar **");
 minimatch.GLOBSTAR = GLOBSTAR;
@@ -2942,6 +3290,122 @@ function buildFilter(opts) {
   };
 }
 
-export { DEFAULT_RESUME_STORE_DIR, DownloadProgressAggregator, LowSpeedMonitor, RepoType, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, chooseBest, createCompatLinks, downloadFile, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, loadConfig, mergeConfig, normalizeDownloadThreads, probeAll, probeSource, resolveOutputDir, resolveToken, truncatePath };
+// src/lib/quant.ts
+var QUANT_PRESETS = {
+  // ── GGUF K-quant family ──
+  "q2_k": { name: "Q2_K", patterns: ["q2_k"], description: "2-bit quantization (K-quant, smallest)" },
+  "q3_k_s": { name: "Q3_K_S", patterns: ["q3_k_s"], description: "3-bit quantization (K-quant, small)" },
+  "q3_k_m": { name: "Q3_K_M", patterns: ["q3_k_m"], description: "3-bit quantization (K-quant, medium)" },
+  "q3_k_l": { name: "Q3_K_L", patterns: ["q3_k_l"], description: "3-bit quantization (K-quant, large)" },
+  "q4_0": { name: "Q4_0", patterns: ["q4_0"], description: "4-bit quantization (legacy)" },
+  "q4_1": { name: "Q4_1", patterns: ["q4_1"], description: "4-bit quantization (legacy, slightly better)" },
+  "q4_k_s": { name: "Q4_K_S", patterns: ["q4_k_s"], description: "4-bit quantization (K-quant, small)" },
+  "q4_k_m": { name: "Q4_K_M", patterns: ["q4_k_m"], description: "4-bit quantization (K-quant, medium, recommended)" },
+  "q5_0": { name: "Q5_0", patterns: ["q5_0"], description: "5-bit quantization (legacy)" },
+  "q5_1": { name: "Q5_1", patterns: ["q5_1"], description: "5-bit quantization (legacy, slightly better)" },
+  "q5_k_s": { name: "Q5_K_S", patterns: ["q5_k_s"], description: "5-bit quantization (K-quant, small)" },
+  "q5_k_m": { name: "Q5_K_M", patterns: ["q5_k_m"], description: "5-bit quantization (K-quant, medium)" },
+  "q6_k": { name: "Q6_K", patterns: ["q6_k"], description: "6-bit quantization (K-quant)" },
+  "q8_0": { name: "Q8_0", patterns: ["q8_0"], description: "8-bit quantization (near lossless)" },
+  // ── IQ (imatrix) family ──
+  "iq1_s": { name: "IQ1_S", patterns: ["iq1_s"], description: "1-bit imatrix quantization (smallest)" },
+  "iq1_m": { name: "IQ1_M", patterns: ["iq1_m"], description: "1-bit imatrix quantization (medium)" },
+  "iq2_xxs": { name: "IQ2_XXS", patterns: ["iq2_xxs"], description: "2-bit imatrix quantization (ultra small)" },
+  "iq2_xs": { name: "IQ2_XS", patterns: ["iq2_xs"], description: "2-bit imatrix quantization (extra small)" },
+  "iq2_s": { name: "IQ2_S", patterns: ["iq2_s"], description: "2-bit imatrix quantization (small)" },
+  "iq2_m": { name: "IQ2_M", patterns: ["iq2_m"], description: "2-bit imatrix quantization (medium)" },
+  "iq2_l": { name: "IQ2_L", patterns: ["iq2_l"], description: "2-bit imatrix quantization (large)" },
+  "iq2_xl": { name: "IQ2_XL", patterns: ["iq2_xl"], description: "2-bit imatrix quantization (extra large)" },
+  "iq2_xxl": { name: "IQ2_XXL", patterns: ["iq2_xxl"], description: "2-bit imatrix quantization (ultra large)" },
+  "iq3_xxs": { name: "IQ3_XXS", patterns: ["iq3_xxs"], description: "3-bit imatrix quantization (ultra small)" },
+  "iq3_xs": { name: "IQ3_XS", patterns: ["iq3_xs"], description: "3-bit imatrix quantization (extra small)" },
+  "iq3_s": { name: "IQ3_S", patterns: ["iq3_s"], description: "3-bit imatrix quantization (small)" },
+  "iq3_m": { name: "IQ3_M", patterns: ["iq3_m"], description: "3-bit imatrix quantization (medium)" },
+  "iq3_l": { name: "IQ3_L", patterns: ["iq3_l"], description: "3-bit imatrix quantization (large)" },
+  "iq3_xl": { name: "IQ3_XL", patterns: ["iq3_xl"], description: "3-bit imatrix quantization (extra large)" },
+  "iq4_xxs": { name: "IQ4_XXS", patterns: ["iq4_xxs"], description: "4-bit imatrix quantization (ultra small)" },
+  "iq4_xs": { name: "IQ4_XS", patterns: ["iq4_xs"], description: "4-bit imatrix quantization (extra small)" },
+  "iq4_nl": { name: "IQ4_NL", patterns: ["iq4_nl"], description: "4-bit imatrix quantization (non-linear)" },
+  // ── UD (Ultra-Dense) family ──
+  "ud_q2_k_xl": { name: "UD-Q2_K_XL", patterns: ["ud-q2_k_xl"], description: "Ultra-Dense Q2_K XL" },
+  "ud_q3_k_xl": { name: "UD-Q3_K_XL", patterns: ["ud-q3_k_xl"], description: "Ultra-Dense Q3_K XL" },
+  "ud_q4_k_xl": { name: "UD-Q4_K_XL", patterns: ["ud-q4_k_xl"], description: "Ultra-Dense Q4_K XL" },
+  "ud_q8_k_xl": { name: "UD-Q8_K_XL", patterns: ["ud-q8_k_xl"], description: "Ultra-Dense Q8_K XL" },
+  // ── Precision family ──
+  "fp16": { name: "FP16", patterns: ["fp16"], description: "Half precision (16-bit float)" },
+  "fp32": { name: "FP32", patterns: ["fp32"], description: "Full precision (32-bit float)" },
+  "bf16": { name: "BF16", patterns: ["bf16"], description: "Brain float 16" },
+  // ── Quantization method family ──
+  "awq": { name: "AWQ", patterns: ["awq"], description: "Activation-aware Weight Quantization" },
+  "gptq": { name: "GPTQ", patterns: ["gptq"], description: "GPTQ quantization" },
+  "exl2": { name: "EXL2", patterns: ["exl2"], description: "ExLlamaV2 quantization" },
+  "bnb": { name: "BnB", patterns: ["bitsandbytes", "bnb"], description: "BitsAndBytes quantization" },
+  // ── Format family ──
+  "gguf": { name: "GGUF", patterns: ["gguf"], description: "GGUF format (llama.cpp compatible)" },
+  "safetensors": { name: "SafeTensors", patterns: ["safetensors"], description: "SafeTensors format" }
+};
+function matchQuant(filename, quant) {
+  const preset = QUANT_PRESETS[quant.toLowerCase()];
+  if (!preset) return false;
+  const lower = filename.toLowerCase();
+  return preset.patterns.some((p) => lower.includes(p));
+}
+function listQuantPresets() {
+  return Object.entries(QUANT_PRESETS).map(([key, preset]) => ({
+    key,
+    name: preset.name,
+    description: preset.description
+  }));
+}
+var VISION_COMPANION_PATTERNS = [
+  /mmproj/i,
+  /clip[-_]?vision/i
+];
+function basenameOf(repoPath) {
+  return repoPath.split("/").pop() ?? repoPath;
+}
+function isVisionCompanionFile(filename) {
+  const lower = filename.toLowerCase();
+  if (!lower.endsWith(".gguf")) return false;
+  return VISION_COMPANION_PATTERNS.some((p) => p.test(lower));
+}
+var VISION_VARIANT_PRIORITY = ["bf16", "f16", "fp16", "q8_0"];
+function visionVariantScore(filename) {
+  const lower = filename.toLowerCase();
+  for (let i = 0; i < VISION_VARIANT_PRIORITY.length; i++) {
+    if (lower.includes(VISION_VARIANT_PRIORITY[i])) return i;
+  }
+  return VISION_VARIANT_PRIORITY.length;
+}
+function selectVisionCompanions(files) {
+  const candidates = files.filter((f) => isVisionCompanionFile(basenameOf(f.path)));
+  if (candidates.length === 0) return [];
+  let best;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const candidate of candidates) {
+    const score = visionVariantScore(basenameOf(candidate.path));
+    if (score < bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return best ? [best] : [];
+}
+function buildQuantSelection(repoFiles, baseFilter, quant) {
+  if (!quant) {
+    return { filter: baseFilter, companions: [] };
+  }
+  const hasMainMatch = repoFiles.some(
+    (f) => baseFilter(f) && matchQuant(basenameOf(f.path), quant)
+  );
+  const companions = hasMainMatch ? selectVisionCompanions(repoFiles.filter((file) => baseFilter(file))) : [];
+  const companionPaths = new Set(companions.map((f) => f.path));
+  return {
+    filter: (file) => baseFilter(file) && (matchQuant(basenameOf(file.path), quant) || companionPaths.has(file.path)),
+    companions
+  };
+}
+
+export { DEFAULT_RESUME_STORE_DIR, DownloadProgressAggregator, LowSpeedMonitor, QUANT_PRESETS, RepoType, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, buildQuantSelection, chooseBest, classifyModelFile, closePool, createCompatLinks, downloadFile, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, getCacheDir, getComfyuiModelDir, getHuggingFaceCacheDir, getLmstudioModelDir, getLmstudioModelsDir, getModelScopeCacheDir, isVisionCompanionFile, listQuantPresets, loadConfig, matchQuant, mergeConfig, normalizeDownloadThreads, printClassificationTable, probeAll, probeSource, resolveOutputDir, resolveToken, selectVisionCompanions, setProxy, truncatePath };
 //# sourceMappingURL=index.js.map
 //# sourceMappingURL=index.js.map

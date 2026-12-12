@@ -56,6 +56,12 @@ export interface ExecutePlanOptions {
   threads?: number;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  /** Directory for crash-safe resume sessions (default: `.transferx-downloads`). */
+  storeDir?: string;
+  /** Sustained low-throughput thresholds forwarded to the per-file worker. */
+  lowSpeedThresholdBytesPerSecond?: number;
+  lowSpeedDurationMs?: number;
+  maxAutoRecoveries?: number;
   onFileStart?: (item: DownloadPlanItem, index: number, total: number) => void;
   onFileComplete?: (
     item: DownloadPlanItem,
@@ -129,6 +135,10 @@ export async function executePlan(
               headers: opts.headers,
               onProgress: opts.onProgress,
               concurrency: threads,
+              storeDir: opts.storeDir,
+              lowSpeedThresholdBytesPerSecond: opts.lowSpeedThresholdBytesPerSecond,
+              lowSpeedDurationMs: opts.lowSpeedDurationMs,
+              maxAutoRecoveries: opts.maxAutoRecoveries,
             });
             completionStatus = 'downloaded';
           }

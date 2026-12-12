@@ -9,6 +9,6 @@ import { startMcpServer } from './server.js';
 
 startMcpServer().catch((err) => {
   const detail = err instanceof Error ? err.message : String(err);
-  process.stderr.write(`[mirror-downloader] ERROR: Fatal startup error -- ${detail}\n`);
+  process.stderr.write(`[mirrordl] ERROR: Fatal startup error -- ${detail}\n`);
   process.exit(1);
 });

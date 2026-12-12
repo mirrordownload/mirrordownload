@@ -1,5 +1,5 @@
 /**
- * Shared types for the mirror-downloader CLI tool.
+ * Shared types for the mirrordl CLI tool.
  *
  * Covers source enums, remote file metadata, resolved repositories,
  * download plan items, resume state, probe results, and option interfaces.

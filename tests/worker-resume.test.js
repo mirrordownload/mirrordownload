@@ -72,7 +72,7 @@ function startRangeServer() {
 
 test('downloadFile cancels a sustained low-speed stream and resumes it', async () => {
   const { server, url, getBodyRequests } = await startRangeServer();
-  const root = await mkdtemp(join(tmpdir(), 'mirror-downloader-'));
+  const root = await mkdtemp(join(tmpdir(), 'mirrordl-'));
   const outputPath = join(root, 'file.bin');
   const storeDir = join(root, 'sessions');
 

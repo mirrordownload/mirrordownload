@@ -2530,7 +2530,7 @@ var init_huggingface = __esm({
         const rev = revision ?? "main";
         const resolvedToken = this.token ?? resolveToken("hf" /* Hf */);
         const apiPath = repoType === "model" /* Model */ ? `/api/models/${repoId}` : `/api/datasets/${repoId}`;
-        const url = `${this.baseUrl}${apiPath}`;
+        const url = `${this.baseUrl}${apiPath}?blobs=true`;
         const headers = {
           ...authHeaders(resolvedToken)
         };
@@ -3071,7 +3071,11 @@ async function executePlan(plan, adapter, repo, opts) {
               signal: opts.signal,
               headers: opts.headers,
               onProgress: opts.onProgress,
-              concurrency: threads
+              concurrency: threads,
+              storeDir: opts.storeDir,
+              lowSpeedThresholdBytesPerSecond: opts.lowSpeedThresholdBytesPerSecond,
+              lowSpeedDurationMs: opts.lowSpeedDurationMs,
+              maxAutoRecoveries: opts.maxAutoRecoveries
             });
             completionStatus = "downloaded";
           }
@@ -3219,19 +3223,19 @@ async function handleListFiles(args) {
 function getTools() {
   return [
     {
-      name: "mirror_dl_pull",
+      name: "mirrordl_pull",
       description: "Download a model or dataset repository from Hugging Face, HF Mirror, or ModelScope",
       schema: pullSchema,
       handler: handlePull
     },
     {
-      name: "mirror_dl_probe",
+      name: "mirrordl_probe",
       description: "Probe all download sources for latency and availability, and return a recommendation",
       schema: probeSchema,
       handler: handleProbe
     },
     {
-      name: "mirror_dl_list_files",
+      name: "mirrordl_list_files",
       description: "List all files in a remote repository with their sizes",
       schema: listFilesSchema,
       handler: handleListFiles
@@ -3279,7 +3283,7 @@ async function handleConfigRead(uri) {
   const config = await loadConfig();
   const sourceLabel = config.source ? SourceLabel[config.source] ?? config.source : "auto-detect";
   const lines = [
-    "# Mirror Downloader Configuration",
+    "# mirrordl Configuration",
     "",
     "## Current Settings",
     "",
@@ -3345,13 +3349,13 @@ function getResources() {
   return [
     {
       name: "config",
-      uri: "mirror://config",
+      uri: "mirrordl://config",
       mimeType: "text/markdown",
       handler: handleConfigRead
     },
     {
       name: "sources-status",
-      uri: "mirror://sources/status",
+      uri: "mirrordl://sources/status",
       mimeType: "application/json",
       handler: handleSourcesStatusRead
     }
@@ -3381,13 +3385,13 @@ function readVersion() {
   }
 }
 function log(msg) {
-  process.stderr.write(`[mirror-downloader] ${msg}
+  process.stderr.write(`[mirrordl] ${msg}
 `);
 }
 async function startMcpServer() {
   log(`Starting MCP server v${VERSION}`);
   const server = new McpServer({
-    name: "mirror-downloader",
+    name: "mirrordl",
     version: VERSION
   });
   const tools = getTools();
@@ -3783,6 +3787,54 @@ function listQuantPresets() {
     description: preset.description
   }));
 }
+var VISION_COMPANION_PATTERNS = [
+  /mmproj/i,
+  /clip[-_]?vision/i
+];
+function basenameOf(repoPath) {
+  return repoPath.split("/").pop() ?? repoPath;
+}
+function isVisionCompanionFile(filename) {
+  const lower = filename.toLowerCase();
+  if (!lower.endsWith(".gguf")) return false;
+  return VISION_COMPANION_PATTERNS.some((p) => p.test(lower));
+}
+var VISION_VARIANT_PRIORITY = ["bf16", "f16", "fp16", "q8_0"];
+function visionVariantScore(filename) {
+  const lower = filename.toLowerCase();
+  for (let i = 0; i < VISION_VARIANT_PRIORITY.length; i++) {
+    if (lower.includes(VISION_VARIANT_PRIORITY[i])) return i;
+  }
+  return VISION_VARIANT_PRIORITY.length;
+}
+function selectVisionCompanions(files) {
+  const candidates = files.filter((f) => isVisionCompanionFile(basenameOf(f.path)));
+  if (candidates.length === 0) return [];
+  let best;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const candidate of candidates) {
+    const score = visionVariantScore(basenameOf(candidate.path));
+    if (score < bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return best ? [best] : [];
+}
+function buildQuantSelection(repoFiles, baseFilter, quant) {
+  if (!quant) {
+    return { filter: baseFilter, companions: [] };
+  }
+  const hasMainMatch = repoFiles.some(
+    (f) => baseFilter(f) && matchQuant(basenameOf(f.path), quant)
+  );
+  const companions = hasMainMatch ? selectVisionCompanions(repoFiles.filter((file) => baseFilter(file))) : [];
+  const companionPaths = new Set(companions.map((f) => f.path));
+  return {
+    filter: (file) => baseFilter(file) && (matchQuant(basenameOf(file.path), quant) || companionPaths.has(file.path)),
+    companions
+  };
+}
 
 // src/cli/pull.ts
 init_paths();
@@ -3881,7 +3933,7 @@ function createProgressDisplay(totalSize) {
 }
 function pullCommand() {
   const cmd = addCommonOptions(
-    new Command("pull").description("Download a model or dataset repository").argument("[repoId]", "repository identifier (e.g. meta-llama/Llama-2-7b)").option("-m, --model <MODEL_ID>", "model repository ID").option("-d, --dataset <DATASET_ID>", "dataset repository ID").option("--repo-type <type>", "repository type: model or dataset").option("--revision <rev>", "specific revision / branch / tag").option("-f, --file <path>", "exact file path to download (repeatable)", collectFiles, []).option("--include <pattern>", "glob pattern for files to include (repeatable)", collectArray, []).option("--exclude <pattern>", "glob pattern for files to exclude (repeatable)", collectArray, []).option("-q, --quant <type>", "download specific quantization version (e.g. q4_k_m, fp16, awq, gguf)").option("--list-quant", "list all available quantization presets").option("--link <target>", "cache symlink target: hf, modelscope, or all").option("--hf-token <token>", "Hugging Face authentication token").option("--modelscope-token <token>", "ModelScope authentication token").option("--no-symlinks", "skip creating cache compatibility symlinks").option("--comfyui <root>", "ComfyUI root directory - auto-routes files to correct model subdirs").option("--lmstudio [root]", "LM Studio mode - downloads to ~/.lmstudio/models by default").option("--dry-run", "display the download plan without downloading")
+    new Command("pull").description("Download a model or dataset repository").argument("[repoId]", 'repository identifier, optionally with "@quant" suffix to select a quantization (e.g. meta-llama/Llama-2-7b or org/repo@q4_k_m)').option("-m, --model <MODEL_ID>", "model repository ID").option("-d, --dataset <DATASET_ID>", "dataset repository ID").option("--repo-type <type>", "repository type: model or dataset").option("--revision <rev>", "specific revision / branch / tag").option("-f, --file <path>", "exact file path to download (repeatable)", collectFiles, []).option("--include <pattern>", "glob pattern for files to include (repeatable)", collectArray, []).option("--exclude <pattern>", "glob pattern for files to exclude (repeatable)", collectArray, []).option("-q, --quant <type>", "download specific quantization version (e.g. q4_k_m, fp16, awq, gguf)").option("--list-quant", "list all available quantization presets").option("--link <target>", "cache symlink target: hf, modelscope, or all").option("--hf-token <token>", "Hugging Face authentication token").option("--modelscope-token <token>", "ModelScope authentication token").option("--no-symlinks", "skip creating cache compatibility symlinks").option("--comfyui <root>", "ComfyUI root directory - auto-routes files to correct model subdirs").option("--lmstudio [root]", "LM Studio mode - downloads to ~/.lmstudio/models by default").option("--dry-run", "display the download plan without downloading")
   );
   cmd.action(async (repoId, opts) => {
     if (opts.listQuant) {
@@ -3895,11 +3947,21 @@ function pullCommand() {
       console.log("");
       return;
     }
-    const effectiveRepoId = repoId ?? opts.model ?? opts.dataset;
+    let effectiveRepoId = repoId ?? opts.model ?? opts.dataset;
     if (!effectiveRepoId) {
       console.error(chalk.red("  Error: repository ID is required. Provide it as an argument or use --model / --dataset."));
       process.exit(1);
     }
+    let shorthandQuant;
+    const atIdx = effectiveRepoId.lastIndexOf("@");
+    if (atIdx > 0) {
+      const maybeQuant = effectiveRepoId.slice(atIdx + 1);
+      if (QUANT_PRESETS[maybeQuant.toLowerCase()]) {
+        effectiveRepoId = effectiveRepoId.slice(0, atIdx);
+        shorthandQuant = maybeQuant;
+      }
+    }
+    const quant = opts.quant ?? shorthandQuant;
     if (opts.proxy) {
       setProxy(opts.proxy);
       console.log(chalk.dim(`  Using proxy: ${opts.proxy}`));
@@ -3962,16 +4024,18 @@ function pullCommand() {
     console.log(
       chalk.bold(`  Repository: `) + chalk.cyan(repo.id) + chalk.dim(` @ ${repo.revision}`) + chalk.dim(` (${repo.files.length} files)`)
     );
-    const quant = opts.quant;
     const baseFilter = buildFilter({
       files: cliOpts.files,
       include: cliOpts.include,
       exclude: cliOpts.exclude
     });
-    const filter2 = quant ? (file) => baseFilter(file) && matchQuant(file.path.split("/").pop() ?? file.path, quant) : baseFilter;
+    const { filter: filter2, companions } = buildQuantSelection(repo.files, baseFilter, quant);
     if (quant) {
-      console.log(chalk.dim(`  Quantization filter: ${quant.toUpperCase()}
-`));
+      console.log(chalk.dim(`  Quantization filter: ${quant.toUpperCase()}`));
+      for (const companion of companions) {
+        console.log(chalk.cyan(`  + Vision model companion (auto-included): `) + chalk.dim(companion.path));
+      }
+      console.log("");
     }
     const comfyuiRoot = opts.comfyui;
     const lmstudioRoot = opts.lmstudio;

@@ -1,14 +1,14 @@
-# Mirror Downloader
+# mirrordl
 
 > **国内 AI 模型下载的终极工具** —— 内置镜像源 + 动态连接管理，CDN 波动也能把速度拉满
 >
-> **支持 MCP：** 不想记命令？把 Mirror Downloader 接入 Claude Desktop 等 AI 客户端，直接告诉 AI“帮我下载这个模型”，AI 就能调用工具完成源探测、文件筛选和断点续传下载。
+> **支持 MCP：** 不想记命令？把 mirrordl 接入 Claude Desktop 等 AI 客户端，直接告诉 AI“帮我下载这个模型”，AI 就能调用工具完成源探测、文件筛选和断点续传下载。
 
 ---
 
 ## 简介
 
-Mirror Downloader 是一款专为国内用户打造的 AI 模型高速下载工具。它直接内置 HuggingFace Mirror、ModelScope 等国内镜像源，搭载 **IDM 级自适应并发引擎**：CDN 波动时自动新建连接（8~64 条动态调节），普通工具降速干等，它能把速度拉满。多源并发、断点续传、ComfyUI/LM Studio 一键适配、MCP Server 集成。实测 1000Mbps 带宽跑满 500+ Mbps，是普通单连接下载的 50 倍以上。
+mirrordl 是一款专为国内用户打造的 AI 模型高速下载工具。它直接内置 HuggingFace Mirror、ModelScope 等国内镜像源，搭载 **IDM 级自适应并发引擎**：CDN 波动时自动新建连接（8~64 条动态调节），普通工具降速干等，它能把速度拉满。多源并发、断点续传、ComfyUI/LM Studio 一键适配、MCP Server 集成。实测 1000Mbps 带宽跑满 500+ Mbps，是普通单连接下载的 50 倍以上。
 
 ---
 
@@ -16,9 +16,9 @@ Mirror Downloader 是一款专为国内用户打造的 AI 模型高速下载工�
 
 ### 🧭 核心能力：动态连接管理
 
-> **国内访问 CDN 经常波动。普通软件一旦波动就降速、干等着，不管它；Mirror Downloader 会实时监测连接质量，动态新建连接，尽可能把速度拉满。**
+> **国内访问 CDN 经常波动。普通软件一旦波动就降速、干等着，不管它；mirrordl 会实时监测连接质量，动态新建连接，尽可能把速度拉满。**
 
-这是本工具最重要的功能。下载大文件时，普通工具只会开固定数量的连接，CDN 一波动速度就掉下去，恢复全凭运气。Mirror Downloader 内置自适应并发引擎（`@transferx/downloader`），把文件切成 32 MiB 的分块、以 **8~64 条连接并发下载**，并持续自我调节：
+这是本工具最重要的功能。下载大文件时，普通工具只会开固定数量的连接，CDN 一波动速度就掉下去，恢复全凭运气。mirrordl 内置自适应并发引擎（`@transferx/downloader`），把文件切成 32 MiB 的分块、以 **8~64 条连接并发下载**，并持续自我调节：
 
 | 场景 | 引擎行为 |
 |------|----------|
@@ -74,7 +74,7 @@ Average speed: 51.76 MB/s (434 Mbps)
 
 ### 🎨 ComfyUI 深度优化
 
-一键下载，自动分类到正确目录。ComfyUI 的模型目录结构复杂，手动分类费时费力。Mirror Downloader 内置智能分类引擎，支持 **25+ 种模型类型**的自动识别：
+一键下载，自动分类到正确目录。ComfyUI 的模型目录结构复杂，手动分类费时费力。mirrordl 内置智能分类引擎，支持 **25+ 种模型类型**的自动识别：
 
 | 目录 | 识别关键词 | 说明 |
 |------|-----------|------|
@@ -105,8 +105,12 @@ mirrordl pull lmstudio-community/DeepSeek-V4-Flash-0731-GGUF --lmstudio
 # 下载到自定义 LM Studio 目录
 mirrordl pull meta-llama/Llama-2-7b --lmstudio D:\LMStudio
 
-# 下载特定量化版本
+# 下载特定量化版本（支持 repo@quant 简写，与 LM Studio 界面命名一致）
 mirrordl pull lmstudio-community/Llama-3-8B-GGUF --lmstudio --quant q4_k_m
+mirrordl pull Qwen/Qwen2.5-VL-7B-Instruct-GGUF@q4_k_m --lmstudio
+
+# 多模态模型（Qwen-VL、MiniCPM-V 等）：按量化筛选时会自动带上配套的视觉投影文件
+# （mmproj-*.gguf），LM Studio / llama.cpp 的图像识别开箱即用，不会只下载主体
 ```
 
 ---
@@ -114,7 +118,7 @@ mirrordl pull lmstudio-community/Llama-3-8B-GGUF --lmstudio --quant q4_k_m
 ## 项目状态
 
 - **状态**：开发中（核心功能已完成，处于持续迭代优化阶段）
-- **当前版本**：1.0.3
+- **当前版本**：1.0.4
 - **支持平台**：Windows / Linux / macOS（需要 Node.js ≥ 18）
 
 ---
@@ -152,13 +156,13 @@ HTTP Client (连接池 + 重试 + 代理)
 ### 安装
 
 ```bash
-npm install -g mirror-downloader
+npm install -g mirrordl
 ```
 
 或直接使用 npx（无需安装）：
 
 ```bash
-npx mirror-downloader pull Qwen/Qwen2.5-7B-Instruct --source hf-mirror
+npx mirrordl pull Qwen/Qwen2.5-7B-Instruct --source hf-mirror
 ```
 
 ### 基本用法
@@ -204,13 +208,13 @@ token = "hf_xxxxx"
 
 ### MCP：把下载工具交给 AI
 
-Mirror Downloader 原生支持 MCP（Model Context Protocol）。配置一次后，你可以把这个工具直接交给 Claude Desktop 等 AI 客户端，用自然语言完成下载，不需要记住 `pull`、`--source`、`--include` 等命令参数。
+mirrordl 原生支持 MCP（Model Context Protocol）。配置一次后，你可以把这个工具直接交给 Claude Desktop 等 AI 客户端，用自然语言完成下载，不需要记住 `pull`、`--source`、`--include` 等命令参数。
 
 例如，你可以直接对 AI 说：
 
 > 帮我从国内速度最快的源下载 `Qwen/Qwen2.5-7B-Instruct`，只下载 GGUF 的 `q4_k_m` 量化版本，保存到 `D:\Models`。
 
-AI 可以调用 Mirror Downloader 的 MCP 工具完成：
+AI 可以调用 mirrordl 的 MCP 工具完成：
 
 - 探测 Hugging Face、HF Mirror、ModelScope 的可用性和延迟
 - 解析模型或数据集仓库并列出文件
@@ -225,9 +229,9 @@ AI 可以调用 Mirror Downloader 的 MCP 工具完成：
 ```json
 {
   "mcpServers": {
-    "mirror-downloader": {
+    "mirrordl": {
       "command": "npx",
-      "args": ["mirror-downloader", "mcp"]
+      "args": ["mirrordl", "mcp"]
     }
   }
 }
@@ -238,7 +242,7 @@ AI 可以调用 Mirror Downloader 的 MCP 工具完成：
 ```json
 {
   "mcpServers": {
-    "mirror-downloader": {
+    "mirrordl": {
       "command": "mirrordl",
       "args": ["mcp"]
     }
@@ -269,7 +273,7 @@ mirrordl pull [options] [repoId]
 | `-f, --file <path>` | 精确下载指定文件（可重复） |
 | `--include <pattern>` | glob 模式包含文件（可重复） |
 | `--exclude <pattern>` | glob 模式排除文件（可重复） |
-| `-q, --quant <type>` | 量化版本筛选（q4_k_m, fp16, awq, gguf） |
+| `-q, --quant <type>` | 量化版本筛选（q4_k_m, fp16, awq, gguf）。多模态模型会自动带上配套的视觉投影文件（mmproj），无需手动指定 |
 | `--list-quant` | 列出所有可用量化预设 |
 | `--link <target>` | 缓存符号链接：hf / modelscope / all |
 | `--hf-token <token>` | HuggingFace Token |
@@ -331,9 +335,9 @@ mirrordl probe [options]
 
 | 工具 | 说明 |
 |------|------|
-| `mirror_dl_pull` | 下载模型或数据集 |
-| `mirror_dl_probe` | 探测源延迟和可用性 |
-| `mirror_dl_list_files` | 列出仓库中的文件 |
+| `mirrordl_pull` | 下载模型或数据集 |
+| `mirrordl_probe` | 探测源延迟和可用性 |
+| `mirrordl_list_files` | 列出仓库中的文件 |
 
 ---
 
@@ -346,7 +350,7 @@ mirrordl probe [options]
 ## 常见问题（FAQ）
 
 **Q: 为什么设置了 HF_ENDPOINT 环境变量，下载还是慢或失败？**
-很多工具声称支持镜像源，实际上内部 hardcode 了官方地址，环境变量只对部分功能生效。Mirror Downloader 直接内置 HF Mirror / ModelScope 适配器，从源头绕开这个问题。
+很多工具声称支持镜像源，实际上内部 hardcode 了官方地址，环境变量只对部分功能生效。mirrordl 直接内置 HF Mirror / ModelScope 适配器，从源头绕开这个问题。
 
 **Q: CDN 波动导致速度骤降怎么办？**
 不需要你干预。工具的动态连接管理引擎会实时监测吞吐量，发现加连接能提速就自动新建连接（最多 64 条）补回来；如果连接错误率升高则自动收缩，等网络稳定后再恢复。
@@ -358,19 +362,24 @@ mirrordl probe [options]
 可能的原因：目标 CDN 本身限速（此时加连接无效，引擎会自动停止加连接）、用了过慢的代理、或者源选择不是最优。可运行 `mirrordl probe` 检查各源延迟，或尝试 `--source hf-mirror` / `--source modelscope`。
 
 **Q: 这个工具和 huggingface-cli 有什么区别？**
-huggingface-cli 单连接下载且难以利用镜像源；Mirror Downloader 提供多源、自适应并发、断点续传，并为 ComfyUI / LM Studio 做了路径自动归类，还内置 MCP Server。
+huggingface-cli 单连接下载且难以利用镜像源；mirrordl 提供多源、自适应并发、断点续传，并为 ComfyUI / LM Studio 做了路径自动归类，还内置 MCP Server。
 
 **Q: 如何配合代理使用？**
 使用 `--proxy http://127.0.0.1:7890` 即可。注意代理本身会成为瓶颈，建议代理带宽大于目标 CDN 带宽。
 
 **Q: 如何让 Claude Desktop 帮我下载模型？**
-在 Claude Desktop 配置中添加 MCP Server（见上文"快速开始"），即可通过 `mirror_dl_pull` 等工具让 AI 直接执行下载。
+在 Claude Desktop 配置中添加 MCP Server（见上文"快速开始"），即可通过 `mirrordl_pull` 等工具让 AI 直接执行下载。
 
 ---
 
 ## 更新日志（Changelog）
 
-### 2026-08-15（最新）
+### 2026-09-05（最新）
+
+- **修复**：多模态模型按量化筛选时不再丢失配套视觉投影文件 —— 下载 Qwen-VL、MiniCPM-V、Phi-3.5-Vision 等 VLM 的某个量化版本时，自动带上对应的 `mmproj` 视觉文件（多个精度变体只选最优的一个），修复 LM Studio / llama.cpp 下载后无法识别图像的问题
+- **新增**：`pull` 支持 `repo@quant` 简写（如 `org/repo@q4_k_m`），与 LM Studio 界面的模型命名一致；显式 `--quant` 参数优先
+
+### 2026-08-15
 
 - **许可变更**：从 MIT 转为 BSL 1.1（商业用户超过 1 万人需付费许可，2030-01-01 后自动转为 Apache 2.0）
 - **文档完善**：README / 官网首页补充"动态连接管理"核心功能说明

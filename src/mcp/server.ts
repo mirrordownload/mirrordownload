@@ -1,5 +1,5 @@
 /**
- * MCP server bootstrap for mirror-downloader.
+ * MCP server bootstrap for mirrordl.
  *
  * Creates the MCP server, registers all tools and resources from the
  * companion modules, and connects to the stdio transport.
@@ -42,12 +42,12 @@ const VERSION = readVersion();
 // ---------------------------------------------------------------------------
 
 function log(msg: string): void {
-  process.stderr.write(`[mirror-downloader] ${msg}\n`);
+  process.stderr.write(`[mirrordl] ${msg}\n`);
 }
 
 function logError(msg: string, err?: unknown): void {
   const detail = err instanceof Error ? err.message : String(err);
-  process.stderr.write(`[mirror-downloader] ERROR: ${msg}${err ? ` -- ${detail}` : ''}\n`);
+  process.stderr.write(`[mirrordl] ERROR: ${msg}${err ? ` -- ${detail}` : ''}\n`);
 }
 
 // ---------------------------------------------------------------------------
@@ -64,7 +64,7 @@ export async function startMcpServer(): Promise<void> {
   // --- Create server -------------------------------------------------------
 
   const server = new McpServer({
-    name: 'mirror-downloader',
+    name: 'mirrordl',
     version: VERSION,
   });
 

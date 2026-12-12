@@ -1,9 +1,9 @@
 /**
- * MCP resource definitions for the mirror-downloader server.
+ * MCP resource definitions for the mirrordl server.
  *
  * Provides two resources:
- * - `mirror://config`          -- Current configuration (text/markdown).
- * - `mirror://sources/status`  -- Source availability status (application/json).
+ * - `mirrordl://config`          -- Current configuration (text/markdown).
+ * - `mirrordl://sources/status`  -- Source availability status (application/json).
  */
 
 import { loadConfig } from '../lib/config.js';
@@ -30,7 +30,7 @@ export interface ResourceContent {
 export interface ResourceDefinition {
   /** Unique resource name exposed over MCP. */
   name: string;
-  /** URI scheme for this resource (e.g. "mirror://config"). */
+  /** URI scheme for this resource (e.g. "mirrordl://config"). */
   uri: string;
   /** MIME type of the resource content. */
   mimeType: string;
@@ -43,9 +43,9 @@ export interface ResourceDefinition {
 // ---------------------------------------------------------------------------
 
 /**
- * Read handler for `mirror://config`.
+ * Read handler for `mirrordl://config`.
  *
- * Returns the current mirror-downloader configuration as a Markdown table.
+ * Returns the current mirrordl configuration as a Markdown table.
  * Sensitive fields (tokens) are shown only as "(set)" / "(not set)".
  */
 async function handleConfigRead(uri: URL): Promise<ResourceContent> {
@@ -56,7 +56,7 @@ async function handleConfigRead(uri: URL): Promise<ResourceContent> {
     : 'auto-detect';
 
   const lines: string[] = [
-    '# Mirror Downloader Configuration',
+    '# mirrordl Configuration',
     '',
     '## Current Settings',
     '',
@@ -95,7 +95,7 @@ async function handleConfigRead(uri: URL): Promise<ResourceContent> {
 }
 
 /**
- * Read handler for `mirror://sources/status`.
+ * Read handler for `mirrordl://sources/status`.
  *
  * Probes all known sources and returns a JSON document containing each
  * source's availability, latency, and the recommended source.
@@ -143,13 +143,13 @@ export function getResources(): ResourceDefinition[] {
   return [
     {
       name: 'config',
-      uri: 'mirror://config',
+      uri: 'mirrordl://config',
       mimeType: 'text/markdown',
       handler: handleConfigRead,
     },
     {
       name: 'sources-status',
-      uri: 'mirror://sources/status',
+      uri: 'mirrordl://sources/status',
       mimeType: 'application/json',
       handler: handleSourcesStatusRead,
     },
@@ -162,7 +162,7 @@ export function getResources(): ResourceDefinition[] {
  * Looks up the resource in the definitions returned by {@link getResources},
  * then invokes its handler. Unknown URIs throw an error.
  *
- * @param uri - The resource URI to read (e.g. `"mirror://config"`).
+ * @param uri - The resource URI to read (e.g. `"mirrordl://config"`).
  * @returns   - The resource content.
  * @throws    - If the URI does not match any known resource.
  */

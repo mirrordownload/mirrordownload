@@ -1,5 +1,5 @@
 /**
- * Shared types for the mirror-downloader CLI tool.
+ * Shared types for the mirrordl CLI tool.
  *
  * Covers source enums, remote file metadata, resolved repositories,
  * download plan items, resume state, probe results, and option interfaces.
@@ -260,6 +260,12 @@ declare function chooseBest(results: ProbeResult[]): SourceKind;
  */
 declare function resolveToken(source: SourceKind, cliToken?: string): string | undefined;
 
+declare function setProxy(proxyUrl: string | undefined): void;
+/**
+ * Clean up all connection pools and the cached proxy agent. Call on process exit.
+ */
+declare function closePool(): void;
+
 type DownloadCompletionStatus = 'downloaded' | 'skipped' | 'failed' | 'cancelled';
 interface DownloadProgressInfo {
     /** Remote path identifying the file that emitted this sample. */
@@ -356,6 +362,12 @@ interface ExecutePlanOptions {
     threads?: number;
     signal?: AbortSignal;
     headers?: Record<string, string>;
+    /** Directory for crash-safe resume sessions (default: `.transferx-downloads`). */
+    storeDir?: string;
+    /** Sustained low-throughput thresholds forwarded to the per-file worker. */
+    lowSpeedThresholdBytesPerSecond?: number;
+    lowSpeedDurationMs?: number;
+    maxAutoRecoveries?: number;
     onFileStart?: (item: DownloadPlanItem, index: number, total: number) => void;
     onFileComplete?: (item: DownloadPlanItem, index: number, total: number, status: DownloadCompletionStatus) => void;
     onProgress?: (info: DownloadProgressInfo) => void;
@@ -375,7 +387,7 @@ interface ExecutePlanResult {
 declare function executePlan(plan: DownloadPlanItem[], adapter: SourceAdapter, repo: ResolvedRepo, opts: ExecutePlanOptions): Promise<ExecutePlanResult>;
 
 /**
- * Path resolution for mirror-downloader.
+ * Path resolution for mirrordl.
  *
  * Computes output directories, platform-appropriate cache locations,
  * and sanitises path components for safe filesystem operations.
@@ -385,6 +397,32 @@ declare function executePlan(plan: DownloadPlanItem[], adapter: SourceAdapter, r
  * - ModelScope: `~/.cache/modelscope`
  */
 
+/**
+ * Return the default HuggingFace cache directory.
+ *
+ * This matches the standard `huggingface_hub` cache location:
+ * - **Linux/macOS**: `~/.cache/huggingface`
+ * - **Windows**: `C:\Users\<user>\.cache\huggingface`
+ *
+ * @returns The absolute path to the HuggingFace cache directory.
+ */
+declare function getHuggingFaceCacheDir(): string;
+/**
+ * Return the default ModelScope cache directory.
+ *
+ * This matches the standard `modelscope` cache location:
+ * - **Linux/macOS**: `~/.cache/modelscope`
+ * - **Windows**: `C:\Users\<user>\.cache\modelscope`
+ *
+ * @returns The absolute path to the ModelScope cache directory.
+ */
+declare function getModelScopeCacheDir(): string;
+/**
+ * Return the platform-specific cache directory for mirrordl itself.
+ *
+ * @returns The absolute path to the mirrordl cache directory.
+ */
+declare function getCacheDir(): string;
 /**
  * Compute the output directory for a downloaded repository.
  *
@@ -404,7 +442,7 @@ declare function executePlan(plan: DownloadPlanItem[], adapter: SourceAdapter, r
 declare function resolveOutputDir(repoId: string, source: SourceKind, output?: string): string;
 
 /**
- * Cache compatibility symlinks for mirror-downloader.
+ * Cache compatibility symlinks for mirrordl.
  *
  * After files are downloaded into the mirrordl cache layout, this module
  * creates symlinks that mirror the directory conventions used by:
@@ -437,7 +475,104 @@ declare function createCompatLinks(outputDir: string, repo: ResolvedRepo, opts?:
 }): Promise<void>;
 
 /**
- * Configuration loading and merging for mirror-downloader.
+ * ComfyUI model file classification and routing.
+ *
+ * Classifies model files (by filename patterns and optional repository path
+ * context) into the correct ComfyUI subdirectory so downloaded artifacts land
+ * where the ComfyUI loader expects them.
+ */
+/**
+ * Classify a model file into a ComfyUI subdirectory.
+ *
+ * The classification is performed in two passes:
+ *
+ * 1. **Filename rules** -- A set of ordered regular-expression tests applied
+ *    to the lowercased basename. The first matching rule wins.
+ *
+ * 2. **Repo path hints** -- If the caller supplies a `repoPath` and no
+ *    filename rule matched, the repository path is checked for well-known
+ *    directory structures (e.g. `split_files/unet`) that indicate the model
+ *    type.
+ *
+ * If neither pass produces a match the function returns {@link DEFAULT_SUBDIR}
+ * (`"checkpoints"`), which is the most common fallback in ComfyUI.
+ *
+ * @param filename  - The full or relative path of the file (only the basename
+ *                    is used for classification).
+ * @param repoPath  - Optional repository path that may provide additional
+ *                    context (e.g. a Hugging Face repo layout).
+ * @returns          - The ComfyUI model subdirectory name.
+ *
+ * @example
+ * ```ts
+ * classifyModelFile("my_lora_v1.safetensors");  // "loras"
+ * classifyModelFile("sd_xl_base.safetensors");  // "checkpoints"
+ * classifyModelFile("t5xxl_fp16.bin", "repo/split_files/text_encoders");  // "text_encoders"
+ * ```
+ */
+declare function classifyModelFile(filename: string, repoPath?: string): string;
+/**
+ * Build the full filesystem path to a ComfyUI model subdirectory.
+ *
+ * ComfyUI stores models under `<comfyui_root>/models/<subdir>`.
+ * This function joins them with the platform-appropriate separator.
+ *
+ * @param comfyuiRoot - Absolute path to the ComfyUI installation root.
+ * @param subdir      - The model subdirectory (e.g. `"loras"`, `"checkpoints"`).
+ * @returns            - The full path to the model directory.
+ *
+ * @example
+ * ```ts
+ * getComfyuiModelDir("/opt/ComfyUI", "loras");
+ * // "/opt/ComfyUI/models/loras"
+ * ```
+ */
+declare function getComfyuiModelDir(comfyuiRoot: string, subdir: string): string;
+/**
+ * Print a reference table of all ComfyUI model directories and the keyword
+ * patterns used to classify files into each one.
+ *
+ * Useful for debugging classification or for users who want to understand
+ * how files are routed.
+ *
+ * @example
+ * ```ts
+ * printClassificationTable();
+ * // Prints to stdout:
+ * // ComfyUI Model Directories
+ * // =========================
+ * // checkpoints     .safetensors, .ckpt (default for unrecognised files)
+ * // loras           lora, lycoris
+ * // controlnet      controlnet
+ * // ...
+ * ```
+ */
+declare function printClassificationTable(): void;
+
+/**
+ * LM Studio model file classification and routing.
+ *
+ * Classifies model files (by filename patterns) into the correct LM Studio
+ * subdirectory structure.
+ */
+/**
+ * Get the LM Studio models directory.
+ *
+ * @param root - Optional custom root directory (defaults to ~/.lmstudio)
+ * @returns The full path to the models directory
+ */
+declare function getLmstudioModelsDir(root?: string): string;
+/**
+ * Get the model directory for a specific model.
+ *
+ * @param repoId - The repository ID (e.g., "meta-llama/Llama-2-7b")
+ * @param root - Optional custom root directory
+ * @returns The full path to the model directory
+ */
+declare function getLmstudioModelDir(repoId: string, root?: string): string;
+
+/**
+ * Configuration loading and merging for mirrordl.
  *
  * Loads TOML config from the platform-appropriate config directory using
  * cosmiconfig, then merges CLI arguments on top (CLI wins).
@@ -466,7 +601,7 @@ declare function loadConfig(): Promise<MirrorConfig>;
 declare function mergeConfig(file: MirrorConfig, cli: Partial<PullOptions>): MirrorConfig;
 
 /**
- * Formatting utilities for mirror-downloader.
+ * Formatting utilities for mirrordl.
  *
  * Provides human-readable byte sizes, durations, path truncation, and
  * re-exports the `chalk` library for terminal styling.
@@ -505,7 +640,7 @@ declare function formatDuration(ms: number): string;
 declare function truncatePath(p: string, maxLen?: number): string;
 
 /**
- * File filtering utilities for mirror-downloader.
+ * File filtering utilities for mirrordl.
  *
  * Builds a predicate that decides whether a given {@link RemoteFile} should be
  * downloaded based on exact-path matches, include globs, and exclude globs.
@@ -544,4 +679,88 @@ interface FilterOptions {
  */
 declare function buildFilter(opts: FilterOptions): (file: RemoteFile) => boolean;
 
-export { type AggregatedProgress, DEFAULT_RESUME_STORE_DIR, type DownloadCompletionStatus, type DownloadPlanItem, DownloadProgressAggregator, type DownloadProgressInfo, LowSpeedMonitor, type LowSpeedMonitorOptions, type MirrorConfig, type ProbeOptions, type ProbeResult, type ProgressSample, type PullOptions, type RemoteFile, RepoType, type ResolvedRepo, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, chooseBest, createCompatLinks, downloadFile, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, loadConfig, mergeConfig, normalizeDownloadThreads, probeAll, probeSource, resolveOutputDir, resolveToken, truncatePath };
+/**
+ * Quantization version classifier.
+ *
+ * Maps user-friendly quantization labels to filename patterns,
+ * providing a直观 way to select which quantized variant to download.
+ *
+ * Also detects the companion vision (multimodal projector) files that
+ * multimodal GGUF repositories ship next to the main model — without them
+ * image recognition in LM Studio / llama.cpp silently breaks when only a
+ * single quantization is selected.
+ */
+
+interface QuantPreset {
+    /** Display name. */
+    name: string;
+    /** Filename patterns (case-insensitive substring match). */
+    patterns: string[];
+    /** Human-readable description. */
+    description: string;
+}
+/**
+ * All supported quantization presets, grouped by family.
+ */
+declare const QUANT_PRESETS: Record<string, QuantPreset>;
+/**
+ * Match a filename against quantization patterns.
+ *
+ * @param filename - The file name (not full path).
+ * @param quant    - The quantization preset key (e.g. "q4_k_m", "fp16", "awq").
+ * @returns        - `true` if the filename matches the quant preset.
+ */
+declare function matchQuant(filename: string, quant: string): boolean;
+/**
+ * List all available quantization presets with descriptions.
+ */
+declare function listQuantPresets(): Array<{
+    key: string;
+    name: string;
+    description: string;
+}>;
+/**
+ * Whether a file is a multimodal (vision) companion that must be downloaded
+ * together with the main model for image recognition.
+ *
+ * Only `.gguf` files qualify — vision companions are always distributed as
+ * GGUFs next to the quantized main model, and this keeps non-model files out
+ * of the auto-inclusion path.
+ */
+declare function isVisionCompanionFile(filename: string): boolean;
+/**
+ * Pick the companion vision file to download from a candidate list.
+ *
+ * When a repository ships several precision variants of the projector (e.g.
+ * unsloth's `mmproj-BF16/F16/F32.gguf`), only the best-ranked variant is
+ * returned instead of all of them, so selecting a quantization does not
+ * silently balloon the download by gigabytes of redundant projectors.
+ *
+ * @param files - Candidate remote files (usually the repository listing).
+ * @returns     - The selected companion file(s); empty when none qualify.
+ */
+declare function selectVisionCompanions(files: readonly RemoteFile[]): RemoteFile[];
+/** Result of combining a base file predicate with an optional quant selection. */
+interface QuantSelectionResult {
+    /** Predicate: `true` when the file should be downloaded. */
+    filter: (file: RemoteFile) => boolean;
+    /** Companion vision files auto-included by this selection (may be empty). */
+    companions: RemoteFile[];
+}
+/**
+ * Combine a base file predicate with an optional quantization selection,
+ * auto-including the multimodal companion vision file when applicable.
+ *
+ * Rules:
+ * - Without `quant`, the base filter is returned unchanged.
+ * - With `quant`, files matching the quant pass; additionally, the best
+ *   companion vision file passes **only if at least one main model file
+ *   matches the selected quant** — this prevents downloading an orphan
+ *   projector when the requested quantization does not exist in the repo.
+ * - The base filter always applies first: explicit `--file` lists, include and
+ *   exclude patterns still take full precedence (a companion is only ever
+ *   picked from files that already survive the base filter).
+ */
+declare function buildQuantSelection(repoFiles: readonly RemoteFile[], baseFilter: (file: RemoteFile) => boolean, quant: string | undefined): QuantSelectionResult;
+
+export { type AggregatedProgress, DEFAULT_RESUME_STORE_DIR, type DownloadCompletionStatus, type DownloadPlanItem, DownloadProgressAggregator, type DownloadProgressInfo, LowSpeedMonitor, type LowSpeedMonitorOptions, type MirrorConfig, type ProbeOptions, type ProbeResult, type ProgressSample, type PullOptions, QUANT_PRESETS, type QuantPreset, type QuantSelectionResult, type RemoteFile, RepoType, type ResolvedRepo, type SourceAdapter, SourceKind, SourceLabel, autoDetect, buildFilter, buildPlan, buildQuantSelection, chooseBest, classifyModelFile, closePool, createCompatLinks, downloadFile, executePlan, formatBytes, formatDownloadPlanSummary, formatDuration, getAdapter, getCacheDir, getComfyuiModelDir, getHuggingFaceCacheDir, getLmstudioModelDir, getLmstudioModelsDir, getModelScopeCacheDir, isVisionCompanionFile, listQuantPresets, loadConfig, matchQuant, mergeConfig, normalizeDownloadThreads, printClassificationTable, probeAll, probeSource, resolveOutputDir, resolveToken, selectVisionCompanions, setProxy, truncatePath };

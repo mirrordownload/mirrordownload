@@ -1,5 +1,5 @@
 /**
- * File filtering utilities for mirror-downloader.
+ * File filtering utilities for mirrordl.
  *
  * Builds a predicate that decides whether a given {@link RemoteFile} should be
  * downloaded based on exact-path matches, include globs, and exclude globs.

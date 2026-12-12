@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mirror Downloader - AI 模型高速下载工具</title>
+    <title>mirrordl - AI 模型高速下载工具</title>
     <meta name="description" content="国内 AI 模型下载终极工具 —— 内置镜像源 + IDM 级自适应并发引擎，CDN 波动时动态新建连接，1000Mbps 带宽实测 500+ Mbps">
     <style>
         :root {
@@ -642,10 +642,10 @@
     <section class="hero">
         <div class="container">
             <div class="hero-badge">🚀 动态连接管理 · CDN 波动也能拉满速度</div>
-            <h1>Mirror Downloader</h1>
+            <h1>mirrordl</h1>
             <p>国内 AI 模型下载的终极工具。内置镜像源 + 自适应并发引擎，CDN 波动时自动新建连接，普通工具降速干等，它能把速度拉满。</p>
             <div class="hero-buttons">
-                <a href="https://www.npmjs.com/package/mirror-downloader" class="btn btn-primary">npm install -g mirror-downloader</a>
+                <a href="https://www.npmjs.com/package/mirrordl" class="btn btn-primary">npm install -g mirrordl</a>
                 <a href="https://github.com/mirrordownload/mirrordownload" class="btn btn-secondary">GitHub</a>
             </div>
         </div>
@@ -724,7 +724,7 @@
     <!-- Solution -->
     <section class="solution-section">
         <div class="container">
-            <h2 class="section-title">Mirror Downloader <span>如何解决</span></h2>
+            <h2 class="section-title">mirrordl <span>如何解决</span></h2>
             <div class="solution-grid">
                 <div class="solution-card">
                     <div class="solution-icon">🎯</div>
@@ -744,7 +744,7 @@
                 <div class="solution-card">
                     <div class="solution-icon">🤖</div>
                     <h3>LM Studio 完美适配</h3>
-                    <p>一键下载到 ~/.lmstudio/models，无需手动创建目录结构，直接可用。</p>
+                    <p>一键下载到 ~/.lmstudio/models，多模态模型自动带上配套视觉投影文件（mmproj），开箱即用。</p>
                 </div>
                 <div class="solution-card">
                     <div class="solution-icon">🔄</div>
@@ -768,7 +768,7 @@
                 <h3>CDN 有多快，就跑到多快——波动来了，自动补回来</h3>
                 <p>
                     国内访问 CDN 经常波动，普通软件一旦降速就干等着。
-                    Mirror Downloader 内置自适应并发引擎，实时监测连接质量，波动时动态新建连接，尽可能把速度拉满。
+                    mirrordl 内置自适应并发引擎，实时监测连接质量，波动时动态新建连接，尽可能把速度拉满。
                 </p>
             </div>
 
@@ -826,7 +826,7 @@
                     </ul>
                 </div>
                 <div class="compare-card smart">
-                    <h4>✅ Mirror Downloader</h4>
+                    <h4>✅ mirrordl</h4>
                     <ul>
                         <li>实时监测吞吐量，波动时自动新建连接补速</li>
                         <li>连接错误率升高立即收缩，不在坏连接上浪费时间</li>
@@ -961,31 +961,31 @@
 
             <h3 style="margin-bottom: 16px;">安装</h3>
             <div class="code-block">
-                <span class="prompt">$</span> <span class="cmd">npm install -g mirror-downloader</span>
+                <span class="prompt">$</span> <span class="cmd">npm install -g mirrordl</span>
             </div>
 
             <h3 style="margin: 32px 0 16px;">MCP Server 集成</h3>
             <div style="background: var(--bg-card); border-radius: 12px; padding: 24px; border: 1px solid var(--border); margin-bottom: 24px;">
                 <p style="color: var(--text-secondary); margin-bottom: 16px;">
-                    Mirror Downloader 内置 MCP Server，可以与任何支持 MCP 协议的 AI 助手集成（如 Claude Desktop、Cursor、Windsurf 等），让 AI 直接帮你下载模型。
+                    mirrordl 内置 MCP Server，可以与任何支持 MCP 协议的 AI 助手集成（如 Claude Desktop、Cursor、Windsurf 等），让 AI 直接帮你下载模型。
                 </p>
                 <h4 style="color: var(--primary); margin-bottom: 12px;">配置方法</h4>
                 <p style="color: var(--text-secondary); font-size: 14px; margin-bottom: 12px;">
                     在你的 AI 助手配置文件中添加以下内容：
                 </p>
-                <div class="code-block" style="margin-bottom: 16px;"><span class="code-line">{</span><span class="code-line">&nbsp;&nbsp;"mcpServers": {</span><span class="code-line">&nbsp;&nbsp;&nbsp;&nbsp;"mirror-downloader": {</span><span class="code-line">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"command": "npx",</span><span class="code-line">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"args": ["mirror-downloader", "mcp"]</span><span class="code-line">&nbsp;&nbsp;&nbsp;&nbsp;}</span><span class="code-line">&nbsp;&nbsp;}</span><span class="code-line">}</span></div>
+                <div class="code-block" style="margin-bottom: 16px;"><span class="code-line">{</span><span class="code-line">&nbsp;&nbsp;"mcpServers": {</span><span class="code-line">&nbsp;&nbsp;&nbsp;&nbsp;"mirrordl": {</span><span class="code-line">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"command": "npx",</span><span class="code-line">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"args": ["mirrordl", "mcp"]</span><span class="code-line">&nbsp;&nbsp;&nbsp;&nbsp;}</span><span class="code-line">&nbsp;&nbsp;}</span><span class="code-line">}</span></div>
                 <h4 style="color: var(--primary); margin-bottom: 12px;">MCP 工具列表</h4>
                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;">
                     <div style="padding: 12px; background: #1a1a2e; border-radius: 8px;">
-                        <div style="color: var(--secondary); font-weight: 500;">mirror_dl_pull</div>
+                        <div style="color: var(--secondary); font-weight: 500;">mirrordl_pull</div>
                         <div style="color: var(--text-secondary); font-size: 13px;">下载模型或数据集</div>
                     </div>
                     <div style="padding: 12px; background: #1a1a2e; border-radius: 8px;">
-                        <div style="color: var(--secondary); font-weight: 500;">mirror_dl_probe</div>
+                        <div style="color: var(--secondary); font-weight: 500;">mirrordl_probe</div>
                         <div style="color: var(--text-secondary); font-size: 13px;">探测源延迟和可用性</div>
                     </div>
                     <div style="padding: 12px; background: #1a1a2e; border-radius: 8px;">
-                        <div style="color: var(--secondary); font-weight: 500;">mirror_dl_list_files</div>
+                        <div style="color: var(--secondary); font-weight: 500;">mirrordl_list_files</div>
                         <div style="color: var(--text-secondary); font-size: 13px;">列出仓库中的文件</div>
                     </div>
                 </div>
@@ -1005,7 +1005,7 @@
                 <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">meta-llama/Llama-2-7b</span> <span class="flag">--output</span> <span class="value">./models</span></div>
                 <br>
                 <div><span class="comment"># 使用 npx 直接运行（无需安装）</span></div>
-                <div><span class="prompt">$</span> <span class="cmd">npx mirror-downloader pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">npx mirrordl pull</span> <span class="value">Qwen/Qwen2.5-7B-Instruct</span></div>
             </div>
 
             <h4 style="margin: 24px 0 12px; color: var(--primary);">下载数据集</h4>
@@ -1076,8 +1076,12 @@
 
             <h4 style="margin: 24px 0 12px; color: var(--primary);">量化筛选</h4>
             <div class="code-block">
-                <div><span class="comment"># 下载特定量化版本</span></div>
+                <div><span class="comment"># 下载特定量化版本（支持 repo@quant 简写）</span></div>
                 <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">lmstudio-community/Llama-3-8B-GGUF</span> <span class="flag">--quant q4_k_m</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">Qwen/Qwen2.5-VL-7B-Instruct-GGUF@q4_k_m</span> <span class="flag">--lmstudio</span></div>
+                <br>
+                <div><span class="comment"># 多模态模型：按量化筛选时自动带上配套视觉投影文件（mmproj）</span></div>
+                <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="value">lmstudio-community/Qwen2.5-VL-7B-Instruct-GGUF@q4_k_m</span> <span class="flag">--lmstudio</span></div>
                 <br>
                 <div><span class="comment"># 列出所有可用的量化预设</span></div>
                 <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="flag">--list-quant</span></div>
@@ -1116,7 +1120,7 @@
                 <div><span class="prompt">$</span> <span class="cmd">mirrordl pull</span> <span class="flag">[options]</span> <span class="value">[repoId]</span></div>
                 <br>
                 <div><span class="flag">Arguments:</span></div>
-                <div>  <span class="value">repoId</span>                      repository identifier (e.g. meta-llama/Llama-2-7b)</div>
+                <div>  <span class="value">repoId</span>                      repository identifier (append "@quant", e.g. org/repo@q4_k_m)</div>
                 <br>
                 <div><span class="flag">Options:</span></div>
                 <div>  <span class="flag">-m, --model</span> <span class="value">&lt;MODEL_ID&gt;</span>      model repository ID</div>
@@ -1126,7 +1130,7 @@
                 <div>  <span class="flag">-f, --file</span> <span class="value">&lt;path&gt;</span>           exact file path to download (repeatable)</div>
                 <div>  <span class="flag">--include</span> <span class="value">&lt;pattern&gt;</span>         glob pattern for files to include (repeatable)</div>
                 <div>  <span class="flag">--exclude</span> <span class="value">&lt;pattern&gt;</span>         glob pattern for files to exclude (repeatable)</div>
-                <div>  <span class="flag">-q, --quant</span> <span class="value">&lt;type&gt;</span>          quantization version (q4_k_m, fp16, awq, gguf)</div>
+                <div>  <span class="flag">-q, --quant</span> <span class="value">&lt;type&gt;</span>          quantization version (VLM auto-includes the mmproj vision file)</div>
                 <div>  <span class="flag">--list-quant</span>                list all available quantization presets</div>
                 <div>  <span class="flag">--link</span> <span class="value">&lt;target&gt;</span>             cache symlink: hf, modelscope, or all</div>
                 <div>  <span class="flag">--hf-token</span> <span class="value">&lt;token&gt;</span>         Hugging Face authentication token</div>
@@ -1217,10 +1221,10 @@
     <!-- Footer -->
     <footer>
         <div class="container">
-            <p>Mirror Downloader &copy; 2026 | BSL 1.1 License | 为 AI 开发者打造</p>
+            <p>mirrordl &copy; 2026 | BSL 1.1 License | 为 AI 开发者打造</p>
             <p style="margin-top: 8px;">
                 <a href="https://github.com/mirrordownload/mirrordownload" style="color: var(--primary); text-decoration: none;">GitHub</a> &middot;
-                <a href="https://www.npmjs.com/package/mirror-downloader" style="color: var(--primary); text-decoration: none;">npm</a> &middot;
+                <a href="https://www.npmjs.com/package/mirrordl" style="color: var(--primary); text-decoration: none;">npm</a> &middot;
                 <a href="mailto:mirrordownload@163.com" style="color: var(--primary); text-decoration: none;">mirrordownload@163.com</a>
             </p>
         </div>

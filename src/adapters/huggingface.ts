@@ -92,7 +92,9 @@ export class HuggingFaceAdapter implements SourceAdapter {
       ? `/api/models/${repoId}`
       : `/api/datasets/${repoId}`;
 
-    const url = `${this.baseUrl}${apiPath}`;
+    // `blobs=true` is what makes the listing carry real byte sizes; without it
+    // every entry is size-less and progress/ETA degrade to indeterminate.
+    const url = `${this.baseUrl}${apiPath}?blobs=true`;
     const headers: Record<string, string> = {
       ...authHeaders(resolvedToken),
     };

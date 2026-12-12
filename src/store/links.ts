@@ -1,5 +1,5 @@
 /**
- * Cache compatibility symlinks for mirror-downloader.
+ * Cache compatibility symlinks for mirrordl.
  *
  * After files are downloaded into the mirrordl cache layout, this module
  * creates symlinks that mirror the directory conventions used by:

@@ -3,7 +3,14 @@
  *
  * Maps user-friendly quantization labels to filename patterns,
  * providing a直观 way to select which quantized variant to download.
+ *
+ * Also detects the companion vision (multimodal projector) files that
+ * multimodal GGUF repositories ship next to the main model — without them
+ * image recognition in LM Studio / llama.cpp silently breaks when only a
+ * single quantization is selected.
  */
+
+import type { RemoteFile } from './types.js';
 
 // ---------------------------------------------------------------------------
 // Quantization presets
@@ -108,4 +115,141 @@ export function listQuantPresets(): Array<{ key: string; name: string; descripti
     name: preset.name,
     description: preset.description,
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Multimodal (vision) companion files
+// ---------------------------------------------------------------------------
+
+/**
+ * Filename patterns identifying the companion vision file of a multimodal
+ * (VLM) GGUF model — the projector/encoder that must be loaded alongside the
+ * main text model for image input to work.
+ *
+ * Naming conventions observed across real repositories:
+ * - `mmproj-model-f16.gguf`                     (lmstudio-community, openbmb)
+ * - `mmproj-BF16.gguf` / `mmproj-F16.gguf`      (unsloth; one per precision)
+ * - `mmproj-Qwen2.5-VL-7B-Instruct-f16.gguf`    (ggml-org, bartowski)
+ * - `Phi-3.5-...-vision-instruct-mmproj-F16.gguf` (abetlen — mid-name mmproj)
+ * - legacy LLaVA-style standalone CLIP vision encoders (`clip-vision*.gguf`)
+ */
+const VISION_COMPANION_PATTERNS: RegExp[] = [
+  /mmproj/i,
+  /clip[-_]?vision/i,
+];
+
+/** Extract the bare filename from a repository-relative path. */
+function basenameOf(repoPath: string): string {
+  return repoPath.split('/').pop() ?? repoPath;
+}
+
+/**
+ * Whether a file is a multimodal (vision) companion that must be downloaded
+ * together with the main model for image recognition.
+ *
+ * Only `.gguf` files qualify — vision companions are always distributed as
+ * GGUFs next to the quantized main model, and this keeps non-model files out
+ * of the auto-inclusion path.
+ */
+export function isVisionCompanionFile(filename: string): boolean {
+  const lower = filename.toLowerCase();
+  if (!lower.endsWith('.gguf')) return false;
+  return VISION_COMPANION_PATTERNS.some((p) => p.test(lower));
+}
+
+/**
+ * Precision/quant tokens ranked from "best default pairing" to worst, used to
+ * pick a single companion when a repository ships several variants.
+ *
+ * f16/bf16 is the standard llama.cpp / LM Studio pairing (near-lossless for
+ * the projector at ~half the size of f32); q8_0 is a good compact fallback;
+ * anything else (including f32, which doubles the download for no practical
+ * vision gain) is only chosen when nothing better exists.
+ */
+const VISION_VARIANT_PRIORITY: string[] = ['bf16', 'f16', 'fp16', 'q8_0'];
+
+function visionVariantScore(filename: string): number {
+  const lower = filename.toLowerCase();
+  for (let i = 0; i < VISION_VARIANT_PRIORITY.length; i++) {
+    if (lower.includes(VISION_VARIANT_PRIORITY[i])) return i;
+  }
+  return VISION_VARIANT_PRIORITY.length;
+}
+
+/**
+ * Pick the companion vision file to download from a candidate list.
+ *
+ * When a repository ships several precision variants of the projector (e.g.
+ * unsloth's `mmproj-BF16/F16/F32.gguf`), only the best-ranked variant is
+ * returned instead of all of them, so selecting a quantization does not
+ * silently balloon the download by gigabytes of redundant projectors.
+ *
+ * @param files - Candidate remote files (usually the repository listing).
+ * @returns     - The selected companion file(s); empty when none qualify.
+ */
+export function selectVisionCompanions(files: readonly RemoteFile[]): RemoteFile[] {
+  const candidates = files.filter((f) => isVisionCompanionFile(basenameOf(f.path)));
+  if (candidates.length === 0) return [];
+
+  let best: RemoteFile | undefined;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const candidate of candidates) {
+    const score = visionVariantScore(basenameOf(candidate.path));
+    // Strict `<` keeps the first file among equally ranked variants, which is
+    // deterministic given a stable repository listing.
+    if (score < bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+
+  return best ? [best] : [];
+}
+
+/** Result of combining a base file predicate with an optional quant selection. */
+export interface QuantSelectionResult {
+  /** Predicate: `true` when the file should be downloaded. */
+  filter: (file: RemoteFile) => boolean;
+  /** Companion vision files auto-included by this selection (may be empty). */
+  companions: RemoteFile[];
+}
+
+/**
+ * Combine a base file predicate with an optional quantization selection,
+ * auto-including the multimodal companion vision file when applicable.
+ *
+ * Rules:
+ * - Without `quant`, the base filter is returned unchanged.
+ * - With `quant`, files matching the quant pass; additionally, the best
+ *   companion vision file passes **only if at least one main model file
+ *   matches the selected quant** — this prevents downloading an orphan
+ *   projector when the requested quantization does not exist in the repo.
+ * - The base filter always applies first: explicit `--file` lists, include and
+ *   exclude patterns still take full precedence (a companion is only ever
+ *   picked from files that already survive the base filter).
+ */
+export function buildQuantSelection(
+  repoFiles: readonly RemoteFile[],
+  baseFilter: (file: RemoteFile) => boolean,
+  quant: string | undefined,
+): QuantSelectionResult {
+  if (!quant) {
+    return { filter: baseFilter, companions: [] };
+  }
+
+  const hasMainMatch = repoFiles.some(
+    (f) => baseFilter(f) && matchQuant(basenameOf(f.path), quant),
+  );
+
+  const companions = hasMainMatch
+    ? selectVisionCompanions(repoFiles.filter((file) => baseFilter(file)))
+    : [];
+  const companionPaths = new Set(companions.map((f) => f.path));
+
+  return {
+    filter: (file: RemoteFile): boolean =>
+      baseFilter(file) &&
+      (matchQuant(basenameOf(file.path), quant) || companionPaths.has(file.path)),
+    companions,
+  };
 }

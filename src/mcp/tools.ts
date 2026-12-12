@@ -1,10 +1,10 @@
 /**
- * MCP tool definitions for the mirror-downloader server.
+ * MCP tool definitions for the mirrordl server.
  *
  * Provides three tools:
- * - `mirror_dl_pull`      -- Download a model or dataset repository.
- * - `mirror_dl_probe`     -- Probe download sources for latency and availability.
- * - `mirror_dl_list_files` -- List files in a remote repository.
+ * - `mirrordl_pull`      -- Download a model or dataset repository.
+ * - `mirrordl_probe`     -- Probe download sources for latency and availability.
+ * - `mirrordl_list_files` -- List files in a remote repository.
  */
 
 import { z } from 'zod';
@@ -51,7 +51,7 @@ export interface ToolDefinition {
 // Schemas
 // ---------------------------------------------------------------------------
 
-/** Schema for `mirror_dl_pull`. */
+/** Schema for `mirrordl_pull`. */
 const pullSchema: Record<string, z.ZodTypeAny> = {
   repoId: z
     .string()
@@ -90,7 +90,7 @@ const pullSchema: Record<string, z.ZodTypeAny> = {
     .describe('Number of concurrent download threads'),
 };
 
-/** Schema for `mirror_dl_probe`. */
+/** Schema for `mirrordl_probe`. */
 const probeSchema: Record<string, z.ZodTypeAny> = {
   timeout: z
     .number()
@@ -102,7 +102,7 @@ const probeSchema: Record<string, z.ZodTypeAny> = {
     .describe('Authentication token'),
 };
 
-/** Schema for `mirror_dl_list_files`. */
+/** Schema for `mirrordl_list_files`. */
 const listFilesSchema: Record<string, z.ZodTypeAny> = {
   repoId: z
     .string()
@@ -141,7 +141,7 @@ function resolveSource(
 }
 
 /**
- * Handler for `mirror_dl_pull`.
+ * Handler for `mirrordl_pull`.
  *
  * Resolves the source, creates an adapter, resolves the remote repository,
  * filters the file list, builds a download plan, and executes it.
@@ -220,7 +220,7 @@ async function handlePull(args: Record<string, unknown>): Promise<McpToolResult>
 }
 
 /**
- * Handler for `mirror_dl_probe`.
+ * Handler for `mirrordl_probe`.
  *
  * Probes all known sources for availability and latency, then selects the
  * best one using the built-in strategy (prefer HF if fast, otherwise lowest
@@ -262,7 +262,7 @@ async function handleProbe(args: Record<string, unknown>): Promise<McpToolResult
 }
 
 /**
- * Handler for `mirror_dl_list_files`.
+ * Handler for `mirrordl_list_files`.
  *
  * Resolves the remote repository and returns every file with its size.
  *
@@ -328,21 +328,21 @@ async function handleListFiles(args: Record<string, unknown>): Promise<McpToolRe
 export function getTools(): ToolDefinition[] {
   return [
     {
-      name: 'mirror_dl_pull',
+      name: 'mirrordl_pull',
       description:
         'Download a model or dataset repository from Hugging Face, HF Mirror, or ModelScope',
       schema: pullSchema,
       handler: handlePull,
     },
     {
-      name: 'mirror_dl_probe',
+      name: 'mirrordl_probe',
       description:
         'Probe all download sources for latency and availability, and return a recommendation',
       schema: probeSchema,
       handler: handleProbe,
     },
     {
-      name: 'mirror_dl_list_files',
+      name: 'mirrordl_list_files',
       description:
         'List all files in a remote repository with their sizes',
       schema: listFilesSchema,

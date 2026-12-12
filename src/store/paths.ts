@@ -1,5 +1,5 @@
 /**
- * Path resolution for mirror-downloader.
+ * Path resolution for mirrordl.
  *
  * Computes output directories, platform-appropriate cache locations,
  * and sanitises path components for safe filesystem operations.

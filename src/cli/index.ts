@@ -62,7 +62,7 @@ program.addCommand(pullCommand());
 program.addCommand(findCommand());
 
 // Sub-command: runs the MCP stdio server so the documented
-// `npx mirror-downloader mcp` / `mirrordl mcp` invocation works.
+// `npx mirrordl mcp` / `mirrordl mcp` invocation works.
 program
   .command('mcp')
   .description('Run the MCP stdio server (for MCP clients)')

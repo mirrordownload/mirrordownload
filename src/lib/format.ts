@@ -1,5 +1,5 @@
 /**
- * Formatting utilities for mirror-downloader.
+ * Formatting utilities for mirrordl.
  *
  * Provides human-readable byte sizes, durations, path truncation, and
  * re-exports the `chalk` library for terminal styling.

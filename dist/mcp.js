@@ -265,7 +265,7 @@ var HuggingFaceAdapter = class {
     const rev = revision ?? "main";
     const resolvedToken = this.token ?? resolveToken("hf" /* Hf */);
     const apiPath = repoType === "model" /* Model */ ? `/api/models/${repoId}` : `/api/datasets/${repoId}`;
-    const url = `${this.baseUrl}${apiPath}`;
+    const url = `${this.baseUrl}${apiPath}?blobs=true`;
     const headers = {
       ...authHeaders(resolvedToken)
     };
@@ -2738,7 +2738,11 @@ async function executePlan(plan, adapter, repo, opts) {
               signal: opts.signal,
               headers: opts.headers,
               onProgress: opts.onProgress,
-              concurrency: threads
+              concurrency: threads,
+              storeDir: opts.storeDir,
+              lowSpeedThresholdBytesPerSecond: opts.lowSpeedThresholdBytesPerSecond,
+              lowSpeedDurationMs: opts.lowSpeedDurationMs,
+              maxAutoRecoveries: opts.maxAutoRecoveries
             });
             completionStatus = "downloaded";
           }
@@ -2926,19 +2930,19 @@ async function handleListFiles(args) {
 function getTools() {
   return [
     {
-      name: "mirror_dl_pull",
+      name: "mirrordl_pull",
       description: "Download a model or dataset repository from Hugging Face, HF Mirror, or ModelScope",
       schema: pullSchema,
       handler: handlePull
     },
     {
-      name: "mirror_dl_probe",
+      name: "mirrordl_probe",
       description: "Probe all download sources for latency and availability, and return a recommendation",
       schema: probeSchema,
       handler: handleProbe
     },
     {
-      name: "mirror_dl_list_files",
+      name: "mirrordl_list_files",
       description: "List all files in a remote repository with their sizes",
       schema: listFilesSchema,
       handler: handleListFiles
@@ -2951,7 +2955,7 @@ async function handleConfigRead(uri) {
   const config = await loadConfig();
   const sourceLabel = config.source ? SourceLabel[config.source] ?? config.source : "auto-detect";
   const lines = [
-    "# Mirror Downloader Configuration",
+    "# mirrordl Configuration",
     "",
     "## Current Settings",
     "",
@@ -3017,13 +3021,13 @@ function getResources() {
   return [
     {
       name: "config",
-      uri: "mirror://config",
+      uri: "mirrordl://config",
       mimeType: "text/markdown",
       handler: handleConfigRead
     },
     {
       name: "sources-status",
-      uri: "mirror://sources/status",
+      uri: "mirrordl://sources/status",
       mimeType: "application/json",
       handler: handleSourcesStatusRead
     }
@@ -3043,13 +3047,13 @@ function readVersion() {
 }
 var VERSION = readVersion();
 function log(msg) {
-  process.stderr.write(`[mirror-downloader] ${msg}
+  process.stderr.write(`[mirrordl] ${msg}
 `);
 }
 async function startMcpServer() {
   log(`Starting MCP server v${VERSION}`);
   const server = new McpServer({
-    name: "mirror-downloader",
+    name: "mirrordl",
     version: VERSION
   });
   const tools = getTools();
@@ -3086,7 +3090,7 @@ async function startMcpServer() {
 // src/mcp/index.ts
 startMcpServer().catch((err) => {
   const detail = err instanceof Error ? err.message : String(err);
-  process.stderr.write(`[mirror-downloader] ERROR: Fatal startup error -- ${detail}
+  process.stderr.write(`[mirrordl] ERROR: Fatal startup error -- ${detail}
 `);
   process.exit(1);
 });

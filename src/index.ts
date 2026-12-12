@@ -1,5 +1,5 @@
 /**
- * mirror-downloader — public API
+ * mirrordl — public API
  *
  * Re-export the key types and functions so downstream consumers can
  * use this package as a library (not just a CLI).
@@ -26,6 +26,7 @@ export type { SourceAdapter } from './adapters/types.js'
 // --- Network ---
 export { probeAll, probeSource, chooseBest } from './net/probe.js'
 export { resolveToken } from './net/auth.js'
+export { setProxy, closePool } from './net/client.js'
 
 // --- Transfer ---
 export { buildPlan, executePlan } from './transfer/orchestrator.js'
@@ -46,8 +47,17 @@ export type {
 } from './transfer/progress.js'
 
 // --- Store ---
-export { resolveOutputDir } from './store/paths.js'
+export {
+  resolveOutputDir,
+  getHuggingFaceCacheDir,
+  getModelScopeCacheDir,
+  getCacheDir,
+} from './store/paths.js'
 export { createCompatLinks } from './store/links.js'
+
+// --- Target environments (LM Studio / ComfyUI routing) ---
+export { classifyModelFile, getComfyuiModelDir, printClassificationTable } from './lib/comfyui.js'
+export { getLmstudioModelsDir, getLmstudioModelDir } from './lib/lmstudio.js'
 
 // --- Config ---
 export { loadConfig, mergeConfig } from './lib/config.js'
@@ -57,3 +67,14 @@ export { formatBytes, formatDuration, truncatePath } from './lib/format.js'
 
 // --- Filter ---
 export { buildFilter } from './lib/filter.js'
+
+// --- Quantization / multimodal vision companions ---
+export {
+  QUANT_PRESETS,
+  listQuantPresets,
+  matchQuant,
+  isVisionCompanionFile,
+  selectVisionCompanions,
+  buildQuantSelection,
+} from './lib/quant.js'
+export type { QuantPreset, QuantSelectionResult } from './lib/quant.js'

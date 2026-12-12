@@ -1,5 +1,5 @@
 /**
- * Configuration loading and merging for mirror-downloader.
+ * Configuration loading and merging for mirrordl.
  *
  * Loads TOML config from the platform-appropriate config directory using
  * cosmiconfig, then merges CLI arguments on top (CLI wins).

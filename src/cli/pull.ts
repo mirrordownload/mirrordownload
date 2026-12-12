@@ -20,7 +20,7 @@ import { probeAll, chooseBest } from '../net/probe.js';
 import { setProxy } from '../net/client.js';
 import { classifyModelFile, getComfyuiModelDir } from '../lib/comfyui.js';
 import { getLmstudioModelDir } from '../lib/lmstudio.js';
-import { listQuantPresets, matchQuant } from '../lib/quant.js';
+import { buildQuantSelection, listQuantPresets, QUANT_PRESETS } from '../lib/quant.js';
 import { resolveOutputDir } from '../store/paths.js';
 import { createCompatLinks } from '../store/links.js';
 import {
@@ -29,7 +29,6 @@ import {
   SourceLabel,
   type DownloadPlanItem,
   type PullOptions,
-  type RemoteFile,
   type ResolvedRepo,
 } from '../lib/types.js';
 import { addCommonOptions, parseSourceChoice } from './shared.js';
@@ -132,7 +131,7 @@ export function pullCommand(): Command {
   const cmd = addCommonOptions(
     new Command('pull')
       .description('Download a model or dataset repository')
-      .argument('[repoId]', 'repository identifier (e.g. meta-llama/Llama-2-7b)')
+      .argument('[repoId]', 'repository identifier, optionally with "@quant" suffix to select a quantization (e.g. meta-llama/Llama-2-7b or org/repo@q4_k_m)')
       .option('-m, --model <MODEL_ID>', 'model repository ID')
       .option('-d, --dataset <DATASET_ID>', 'dataset repository ID')
       .option('--repo-type <type>', 'repository type: model or dataset')
@@ -166,11 +165,28 @@ export function pullCommand(): Command {
     }
 
     // ----- 0. Resolve repo ID from --model or --dataset --------------------
-    const effectiveRepoId = repoId ?? opts.model ?? opts.dataset;
+    let effectiveRepoId = repoId ?? opts.model ?? opts.dataset;
     if (!effectiveRepoId) {
       console.error(chalk.red('  Error: repository ID is required. Provide it as an argument or use --model / --dataset.'));
       process.exit(1);
     }
+
+    // ----- 0.4. Support the "repo@quant" shorthand ------------------------
+    // LM Studio displays models like "qwen3-27b @ q4_k_m". Let users pass that
+    // verbatim: if the text after the last "@" is a known quant preset, strip it
+    // from the repo ID and use it as the quantization selection.
+    let shorthandQuant: string | undefined;
+    const atIdx = effectiveRepoId.lastIndexOf('@');
+    if (atIdx > 0) {
+      const maybeQuant = effectiveRepoId.slice(atIdx + 1);
+      if (QUANT_PRESETS[maybeQuant.toLowerCase()]) {
+        effectiveRepoId = effectiveRepoId.slice(0, atIdx);
+        shorthandQuant = maybeQuant;
+      }
+    }
+
+    // An explicit --quant flag always wins over the "@quant" shorthand.
+    const quant = opts.quant ?? shorthandQuant;
 
     // ----- 0.5. Configure proxy if provided --------------------------------
     if (opts.proxy) {
@@ -257,20 +273,25 @@ export function pullCommand(): Command {
     );
 
     // ----- 6. Filter files -------------------------------------------------
-    const quant = opts.quant;
     const baseFilter = buildFilter({
       files: cliOpts.files,
       include: cliOpts.include,
       exclude: cliOpts.exclude,
     });
 
-    // Combine base filter with quant filter if specified
-    const filter = quant
-      ? (file: RemoteFile) => baseFilter(file) && matchQuant(file.path.split('/').pop() ?? file.path, quant)
-      : baseFilter;
+    // Combine the base filter with the quant selection if specified. For
+    // multimodal (VLM) models this also auto-includes the companion vision
+    // file (e.g. mmproj-*.gguf), whose name carries no matching quant tag —
+    // without it image recognition in LM Studio / llama.cpp would silently
+    // break even though the main model downloaded fine.
+    const { filter, companions } = buildQuantSelection(repo.files, baseFilter, quant);
 
     if (quant) {
-      console.log(chalk.dim(`  Quantization filter: ${quant.toUpperCase()}\n`));
+      console.log(chalk.dim(`  Quantization filter: ${quant.toUpperCase()}`));
+      for (const companion of companions) {
+        console.log(chalk.cyan(`  + Vision model companion (auto-included): `) + chalk.dim(companion.path));
+      }
+      console.log('');
     }
 
     // ----- 7. Build download plan ------------------------------------------
